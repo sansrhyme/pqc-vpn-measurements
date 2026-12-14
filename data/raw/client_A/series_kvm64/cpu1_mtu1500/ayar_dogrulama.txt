@@ -1,0 +1,8 @@
+A: 192.168.6.140/22: ens7=1500 wg0=1440 wg1=1440
+B: 192.168.6.141/22: ens7=1500 wg0=1440 wg1=1440
+A çevrimiçi çekirdek: 1 (0)
+  lan: DF ping 1472 bayt -> 0% packet loss
+  wireguard: DF ping 1412 bayt -> 0% packet loss
+  wireguard+mlkem768: DF ping 1412 bayt -> 0% packet loss
+  ipsec: ping -> 0% packet loss (ESP: kernel MSS'i ESP başlığına göre düşürür)
+  ipsec+mlkem768: ping -> 0% packet loss (ESP: kernel MSS'i ESP başlığına göre düşürür)

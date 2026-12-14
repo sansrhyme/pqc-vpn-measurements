@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Sürekli yerel CPU/ağ kaydı (A ve B'de systemd servisi olarak, kullanıcı sefa ile çalışır).
+Her saniye bir satır: ~/teztestleri/<a|b>_yerel_log/<a|b>_cpulog_<YYYYMMDD>.csv  (gün değişince yeni dosya)
+Sütunlar: zaman, açık çekirdek, toplam/user/system/softirq/irq/steal %, çekirdek başına %,
+ens7 MTU, charon (strongSwan) CPU %, ens7 rx/tx Mbit/s, wg0/wg1 rx/tx Mbit/s."""
+import datetime, os, time
+
+ROLE = "a"
+try:
+    for l in open("/etc/vpnlab.conf"):
+        if l.startswith("ROLE="): ROLE = "a" if "client" in l else "b"
+except OSError: pass
+D = os.path.expanduser(f"~/teztestleri/{ROLE}_yerel_log"); os.makedirs(D, exist_ok=True)
+NCPU = int(open("/sys/devices/system/cpu/possible").read().strip().split("-")[-1]) + 1  # kapalılar boş kalır
+HZ = os.sysconf("SC_CLK_TCK")
+IFS = ["ens7", "wg0", "wg1"]
+
+def stat():
+    d = {}
+    for l in open("/proc/stat"):
+        if l.startswith("cpu"):
+            p = l.split(); d[p[0]] = [int(x) for x in p[1:9]]
+    return d
+
+def charon():
+    for pid in os.listdir("/proc"):
+        if pid.isdigit():
+            try:
+                c = open(f"/proc/{pid}/comm").read().strip()
+                if c in ("charon-systemd", "charon"):
+                    p = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+                    return int(p[11]) + int(p[12])
+            except OSError: pass
+    return None
+
+def mtu():
+    try: return open("/sys/class/net/ens7/mtu").read().strip()
+    except OSError: return ""
+
+def net():
+    r = {}
+    for i in IFS:
+        try:
+            r[i] = (int(open(f"/sys/class/net/{i}/statistics/rx_bytes").read()),
+                    int(open(f"/sys/class/net/{i}/statistics/tx_bytes").read()))
+        except OSError: r[i] = None
+    return r
+
+HEAD = (["time", "epoch", "ens7_mtu", "online_cpus", "cpu_pct", "user_pct", "system_pct", "softirq_pct", "irq_pct", "steal_pct"]
+        + [f"core{k}_pct" for k in range(NCPU)] + ["charon_pct"]
+        + [f"{i}_{d}_mbps" for i in IFS for d in ("rx", "tx")])
+
+ps, pc, pn, pt = stat(), charon(), net(), time.monotonic()
+nxt = pt + 1
+while True:
+    time.sleep(max(0, nxt - time.monotonic())); nxt += 1
+    cs, cc, cn, ct = stat(), charon(), net(), time.monotonic(); dt = ct - pt
+    d = [b - a for a, b in zip(ps["cpu"], cs["cpu"])]; tot = sum(d) or 1
+    user, nice, system, idle, iow, irq, sirq, steal = d
+    row = [datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3], f"{time.time():.3f}", mtu(),
+           sum(1 for k in cs if k != "cpu"),
+           round(100 * (tot - idle - iow) / tot, 2), round(100 * (user + nice) / tot, 2), round(100 * system / tot, 2),
+           round(100 * sirq / tot, 2), round(100 * irq / tot, 2), round(100 * steal / tot, 2)]
+    for k in range(NCPU):
+        a, b = ps.get(f"cpu{k}"), cs.get(f"cpu{k}")
+        if a and b:
+            x = [q - p for p, q in zip(a, b)]; t = sum(x) or 1
+            row.append(round(100 * (t - x[3] - x[4]) / t, 1))
+        else: row.append("")
+    row.append(round(100 * (cc - pc) / HZ / dt, 1) if cc is not None and pc is not None and cc >= pc else "")
+    for i in IFS:
+        if cn[i] and pn[i]:
+            row += [round((cn[i][0] - pn[i][0]) * 8 / dt / 1e6, 2), round((cn[i][1] - pn[i][1]) * 8 / dt / 1e6, 2)]
+        else: row += ["", ""]
+    f = os.path.join(D, f"{ROLE}_cpulog_{datetime.date.today():%Y%m%d}.csv"); new = not os.path.exists(f)
+    with open(f, "a") as fh:
+        if new: fh.write(",".join(HEAD) + "\n")
+        fh.write(",".join(str(v) for v in row) + "\n")
+    ps, pc, pn, pt = cs, cc, cn, ct

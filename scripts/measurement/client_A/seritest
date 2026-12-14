@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# ÇEKİRDEK x MTU serisi (A'da, tmux içinde, normal kullanıcıyla).
+# Her çekirdek sayısında (A) her MTU için: sürekli tünel (LAN/WG/WG+PQC/IPsec/IPsec+PQC, P20, 60 sn x 10 tur)
+# + handshake (3 tur x 60 sn) + oturum (20 paralel bağlantı; normal 1M/10M/100M, kayıplı 1M/10M).
+#   seritest                              -> CPULAR="4 2 1", MTULAR=/etc/vpnlab-mtu (400 800 1500), etiket kvm64
+#   CPULAR="8 4 1" seritest               -> A'ya 8 vCPU verildiyse
+#   SADECE_SUREKLI=1 seritest             -> yalnız throughput+CPU testi (handshake ve oturum atlanır)
+#   ETIKET=host seritest                  -> CPU tipi host yapıldıktan sonraki tur
+# Sonuçlar (A): ~/teztestleri/a_seri_<ETIKET>/cpu<N>_mtu<M>/     olaylar: ~/teztestleri/a_yerel_log/a_olaylar.csv
+# B: ~/teztestleri/b_yerel_log/b_cpulog_*.csv (sürekli) + b_olaylar.csv (A ile aynı olay damgaları)
+# (EN) Main series runner used for the published data set: for each client CPU count and each MTU it runs the
+#      steady-state test (5 configurations, iperf3 -P 20, 60 s x 10 rounds), the handshake test and the session tests.
+set -uo pipefail
+B=sefa@192.168.6.141; P=20
+[ -f /etc/vpnlab-mtu ] && . /etc/vpnlab-mtu
+MTULAR=${MTULAR:-${MTU_LISTE:-400 800 1500}}
+CPULAR=${CPULAR:-4 2 1}
+ET=${ETIKET:-kvm64}; SS=${SADECE_SUREKLI:-0}
+MAXC=$(( $(awk -F- '{print $NF}' /sys/devices/system/cpu/present) + 1 ))
+S=~/teztestleri/sonuclar; SERI=~/teztestleri/a_seri_$ET; mkdir -p "$SERI" ~/teztestleri/a_yerel_log
+TESTS="lan wireguard wireguard+mlkem768 ipsec ipsec+mlkem768"
+VPN="wireguard wireguard+mlkem768 ipsec ipsec+mlkem768"
+N=-; M=-
+ters() { echo "$@" | tr ' ' '\n' | tac | tr '\n' ' '; }
+olay() {  # iki makinenin olay dosyasına aynı damgayı yazar (cpulog ile eşleştirmek için)
+  local z; z=$(date '+%F %T.%3N')
+  echo "$z,$ET,cpu$N,mtu$M,$*" >> ~/teztestleri/a_yerel_log/a_olaylar.csv
+  ssh -o ConnectTimeout=5 $B "mkdir -p ~/teztestleri/b_yerel_log; echo '$z,$ET,cpu$N,mtu$M,$*' >> ~/teztestleri/b_yerel_log/b_olaylar.csv" 2>/dev/null
+  echo -e "\n######## $z  [cpu=$N mtu=$M] $* ########"
+}
+mtu_her_iki() { ssh $B "sudo mtuayar $1"; sudo mtuayar "$1"; }
+temizle() { sudo tc qdisc del dev ens7 root 2>/dev/null; sudo cpukisit off >/dev/null 2>&1; mtu_her_iki 1500 >/dev/null 2>&1; }
+trap temizle EXIT
+exec > >(tee -a "$SERI/seritest.log") 2>&1
+tunelleri_yenile() {
+  sudo tc qdisc del dev ens7 root 2>/dev/null
+  sudo wg-quick down wg0 >/dev/null 2>&1; sudo wg-quick up wg0 >/dev/null 2>&1
+  sudo wg1-pqc-up >/dev/null 2>&1
+  for c in bench-classic bench-pqc; do sudo swanctl --terminate --ike $c >/dev/null 2>&1; sudo swanctl --initiate --child $c >/dev/null; done
+}
+kos() {  # $1=etiket  $2..=boyutlar ; her oturum P paralel bağlantıyla aktarılır
+  local tag=$1; shift
+  for s in "$@"; do for i in 1 2 3 4; do
+    SIRA=$VPN; [ $((i % 2)) -eq 0 ] && SIRA=$(ters $VPN)
+    for t in $SIRA; do sudo oturumtest $t $s 5 "$tag" $P; done
+  done; done
+}
+dogrula() {  # MTU ve tünellerden "bölme yasak" en büyük ping
+  echo "A: $(sudo mtuayar $M)"; echo "B: $(ssh $B "sudo mtuayar $M")"; echo "A çevrimiçi çekirdek: $(nproc) ($(cat /sys/devices/system/cpu/online))"
+  for p in "lan 192.168.6.140 192.168.6.141 $((M-28))" "wireguard 10.10.10.2 10.10.10.1 $((M-60-28))" \
+           "wireguard+mlkem768 10.10.11.2 10.10.11.1 $((M-60-28))" "ipsec 10.10.20.2 10.10.20.1 0" "ipsec+mlkem768 10.10.21.2 10.10.21.1 0"; do
+    set -- $p
+    if [ "$4" -gt 0 ]; then r=$(ping -c2 -W1 -M do -s $4 -I $2 $3 2>&1 | grep -oE "[0-9]+% packet loss"); echo "  $1: DF ping $4 bayt -> $r"
+    else r=$(ping -c2 -W1 -I $2 $3 2>&1 | grep -oE "[0-9]+% packet loss"); echo "  $1: ping -> $r (ESP: kernel MSS'i ESP başlığına göre düşürür)"; fi
+  done
+}
+
+if [ -d "$S" ] && [ -n "$(ls -A "$S" 2>/dev/null)" ]; then
+  mv "$S" ~/teztestleri/sonuclar_onceki_$(date +%Y%m%d_%H%M); echo "Mevcut sonuclar klasörü yedeklendi."
+fi
+echo "SERİ: çekirdek=[$CPULAR] (A'da mevcut $MAXC) | MTU=[$MTULAR] | etiket=$ET | P=$P | sadece_surekli=$SS | başlangıç $(date '+%F %T')"
+
+for N in $CPULAR; do
+  if [ "$N" -gt "$MAXC" ]; then echo "!! $N çekirdek istendi ama A'da $MAXC vCPU var -> ATLANDI"; continue; fi
+  sudo cpukisit set $N
+  for M in $MTULAR; do
+    rm -rf "$S"; mkdir -p "$S"; cd "$S"
+    olay "AYAR BASLIYOR"
+    mtu_her_iki $M
+    tunelleri_yenile
+    dogrula | tee ayar_dogrulama.txt
+    { date; echo "A çekirdek: $N (çevrimiçi $(cat /sys/devices/system/cpu/online)) | MTU: $M | etiket: $ET | paralel: $P"; uname -r
+      grep -m1 "model name" /proc/cpuinfo; /opt/openssl35/bin/openssl version; sudo swanctl --version --daemon 2>/dev/null | head -1
+      echo "--- CPU bayrakları (A)"; grep -m1 '^flags' /proc/cpuinfo
+      echo "--- kernel kripto sürücüleri (A)"; grep -E '^driver' /proc/crypto | grep -iE 'gcm|ghash|chacha|poly|aes' | sort -u
+      echo "--- anahtar değişimi algoritma maliyeti (bu çekirdek ayarında)"
+      /opt/openssl35/bin/openssl speed -seconds 2 ecdhx25519 2>/dev/null | tail -2
+      /opt/openssl35/bin/openssl speed -seconds 2 ML-KEM-768 2>/dev/null | tail -2
+      echo "--- B"; ssh $B 'hostname -I; nproc; grep -m1 "model name" /proc/cpuinfo'
+      echo "--- saat farkı (B - A, sn): $(python3 -c "import subprocess,time;t0=time.time();r=float(subprocess.run(['ssh','$B','date +%s.%N'],capture_output=True,text=True).stdout);t1=time.time();print(round(r-(t0+t1)/2,4))")"
+    } > ortam.txt
+
+    olay "SIFRELEME DOGRULAMASI"
+    sudo kriptokontrol > kripto_dogrulama.txt 2>&1; head -8 kripto_dogrulama.txt
+
+    olay "1) SUREKLI TUNEL P$P 60sn x 10 tur"
+    for i in $(seq 10); do
+      SIRA=$TESTS; [ $((i % 2)) -eq 0 ] && SIRA=$(ters $TESTS)
+      echo "--- tur $i/10: $SIRA"
+      for t in $SIRA; do vpntest $t -n 1 -a -P $P || { echo "vpntest hata: $t"; tunelleri_yenile; }; done
+    done
+    vpnstat P$P | tee istatistik_P$P.txt
+
+    if [ "$SS" != 1 ]; then
+      olay "2) HANDSHAKE 3 tur x 60sn"
+      tunelleri_yenile
+      for t in $VPN; do sudo hstest $t -t 15 -k isinma >/dev/null; done
+      for i in 1 2 3; do
+        SIRA=$VPN; [ $((i % 2)) -eq 0 ] && SIRA=$(ters $VPN)
+        for t in $SIRA; do sudo hstest $t -t 60 && cp "${t}_handshake.csv" "${t}_handshake_tur$i.csv"; done
+      done
+      rm -f *_handshake_isinma.csv; sed -i '/,isinma,/d' handshake_ozet.csv
+      column -s, -t handshake_ozet.csv | tee handshake_ozet.txt
+
+      olay "3a) OTURUM normal P$P (1M 10M 100M)"
+      tunelleri_yenile; kos normal 1M 10M 100M
+      olay "3b) OTURUM kayipli 20ms %1 P$P (1M 10M)"
+      sudo tc qdisc replace dev ens7 root netem delay 20ms loss 1%
+      kos kayipli 1M 10M
+      sudo tc qdisc del dev ens7 root
+      oturumozet | tee oturum_ozet.txt
+    fi
+
+    cd ~; rm -rf "$SERI/cpu${N}_mtu$M"; mv "$S" "$SERI/cpu${N}_mtu$M"
+    olay "AYAR BITTI -> $SERI/cpu${N}_mtu$M"
+  done
+done
+N=all; M=1500; sudo cpukisit off; mtu_her_iki 1500 >/dev/null; tunelleri_yenile
+olay "TUM SERI BITTI"
+ls -la "$SERI"

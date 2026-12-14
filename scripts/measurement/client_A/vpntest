@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""
+A'da (istemci) çalışır. B iperf3 server, A client.
+Her saniye için throughput + iki tarafın (A ve B) toplam ve thread başına CPU kullanımını CSV'ye yazar.
+
+  vpntest lan | wireguard | ipsec | wireguard+mlkem768 | ipsec+mlkem768 | hepsi
+  seçenekler: -t 60 (süre sn)  -n 3 (tekrar)  -P 20 (paralel akış)  -R (ters yön: B->A)
+
+Çıktı: ~/teztestleri/sonuclar/<test>.csv  ve  ~/teztestleri/sonuclar/ozet.csv
+"""
+import argparse, csv, datetime, json, os, subprocess, sys, threading, time
+
+BHOST = "sefa@192.168.6.141"
+OUTDIR = os.path.expanduser("~/teztestleri/sonuclar")
+WARMUP = 2  # özet ortalamalarında atlanan ilk saniye sayısı (TCP slow-start)
+
+TESTS = {  # isim: (hedef=B ip, kaynak=A ip)
+    "lan":                ("192.168.6.141", "192.168.6.140"),
+    "wireguard":          ("10.10.10.1",   "10.10.10.2"),
+    "wireguard+mlkem768": ("10.10.11.1",   "10.10.11.2"),
+    "ipsec":              ("10.10.20.1",   "10.10.20.2"),
+    "ipsec+mlkem768":     ("10.10.21.1",   "10.10.21.2"),
+}
+
+
+def sh(cmd, check=False, quiet=True):
+    r = subprocess.run(cmd, shell=True, text=True, capture_output=quiet)
+    if check and r.returncode != 0:
+        sys.exit(f"HATA: {cmd}\n{r.stderr or ''}")
+    return r
+
+
+def ensure_tunnel(test):
+    dst, src = TESTS[test]
+    ping = lambda: sh(f"ping -c 2 -W 1 -I {src} {dst}").returncode == 0
+    if test in ("ipsec", "ipsec+mlkem768"):
+        conn = "bench-classic" if test == "ipsec" else "bench-pqc"
+        if "ESTABLISHED" not in sh(f"sudo swanctl --list-sas --ike {conn}").stdout:
+            sh(f"sudo swanctl --initiate --child {conn}", check=True)
+    if ping():
+        return
+    print("  tünel cevap vermiyor -> yeniden kuruluyor")
+    if test == "wireguard":
+        sh("sudo wg-quick down wg0"); sh("sudo wg-quick up wg0", check=True)
+    elif test == "wireguard+mlkem768":
+        sh("sudo wg1-pqc-up", check=True, quiet=False)
+    elif test.startswith("ipsec"):
+        conn = "bench-classic" if test == "ipsec" else "bench-pqc"
+        sh(f"sudo swanctl --terminate --ike {conn}"); sh(f"sudo swanctl --initiate --child {conn}", check=True)
+    for _ in range(10):
+        if ping(): return
+        time.sleep(1)
+    sys.exit(f"HATA: {test} tünelinden {dst} adresine ping gitmiyor.")
+
+
+def read_cpu():
+    """/proc/stat -> {'cpu': [...], 'cpu0': [...], ...} (user nice system idle iowait irq softirq steal)"""
+    out = {}
+    with open("/proc/stat") as f:
+        for line in f:
+            if line.startswith("cpu"):
+                p = line.split()
+                out[p[0]] = [int(x) for x in p[1:9]]
+    return out
+
+
+def cpu_pct(a, b):
+    d = [y - x for x, y in zip(a, b)]
+    tot = sum(d) or 1
+    user, nice, system, idle, iowait, irq, softirq, steal = d
+    return dict(total=100 * (tot - idle - iowait) / tot, user=100 * (user + nice) / tot,
+                system=100 * system / tot, softirq=100 * softirq / tot, irq=100 * irq / tot)
+
+
+A_N, B_N = int(open("/sys/devices/system/cpu/present").read().strip().split("-")[-1]) + 1, 4
+
+
+class RemoteSampler(threading.Thread):
+    """cpusampler çıktısını (yerel ya da ssh ile B'de) okur; gelişi anındaki zamanla saklar"""
+    def __init__(self, cmd):
+        super().__init__(daemon=True)
+        self.p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.samples = []; self.start()
+    def run(self):
+        for line in self.p.stdout:
+            try: self.samples.append((time.time(), json.loads(line)))
+            except ValueError: pass
+    def stop(self): self.p.terminate()
+    def at(self, t0, sec):
+        m = [x for ts, x in self.samples if sec - 1 < ts - t0 <= sec]
+        return m[0] if m else {}
+
+
+class CpuSampler(threading.Thread):
+    """Her 1 sn'de bir CPU yüzdelerini kaydeder (toplam + en yoğun çekirdek)."""
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.samples, self.stop_ev = [], threading.Event()
+
+    def run(self):
+        prev, nxt = read_cpu(), time.monotonic() + 1
+        while True:
+            stopped = self.stop_ev.wait(max(0, nxt - time.monotonic())); nxt += 1
+            cur = read_cpu()
+            s = cpu_pct(prev["cpu"], cur["cpu"])
+            cores = [cpu_pct(prev[k], cur[k])["total"] for k in cur if k != "cpu" and k in prev]
+            s["max_core"] = max(cores) if cores else 0.0
+            self.samples.append(s); prev = cur
+            if stopped:   # iperf bitti: son (kısmi) saniye de kaydedildi
+                break
+
+
+def run_once(test, run, a):
+    dst, src = TESTS[test]
+    cmd = ["iperf3", "-c", dst, "-B", src, "-t", str(a.t), "-i", "1", "-P", str(a.P), "-J"]
+    if a.R: cmd.append("-R")
+    sampler = CpuSampler()
+    s_tc = RemoteSampler(["cpusampler"]); s_wsl = RemoteSampler(["ssh", BHOST, "cpusampler"])
+    time.sleep(1.2)
+    t_start = datetime.datetime.now(); t0 = time.time()
+    sampler.start()
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    sampler.stop_ev.set(); sampler.join(2)
+    time.sleep(1.2); s_tc.stop(); s_wsl.stop()
+    try:
+        j = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        sys.exit(f"iperf3 hatası:\n{res.stdout}\n{res.stderr}")
+    if "error" in j:
+        sys.exit(f"iperf3 hatası: {j['error']}")
+    rows = []
+    for i, iv in enumerate(j["intervals"]):
+        s = iv["sum"]
+        c = sampler.samples[i] if i < len(sampler.samples) else {}
+        rows.append({
+            "time": (t_start + datetime.timedelta(seconds=s["end"])).strftime("%Y-%m-%d %H:%M:%S"),
+            "test": test, "run": run, "second": round(s["end"]),
+            "throughput_mbps": round(s["bits_per_second"] / 1e6, 2),
+            "retransmits": s.get("retransmits", ""),
+            "cpu_total_pct": round(c.get("total", float("nan")), 2),
+            "cpu_user_pct": round(c.get("user", float("nan")), 2),
+            "cpu_system_pct": round(c.get("system", float("nan")), 2),
+            "cpu_softirq_pct": round(c.get("softirq", float("nan")), 2),
+            "cpu_irq_pct": round(c.get("irq", float("nan")), 2),
+            "cpu_max_core_pct": round(c.get("max_core", float("nan")), 2),
+        })
+        sec = round(s["end"]); xt, xw = s_tc.at(t0, sec), s_wsl.at(t0, sec)
+        for k in range(A_N): rows[-1][f"a_core{k}_pct"] = xt.get(f"cpu{k}", [""])[0]
+        rows[-1]["b_cpu_pct"] = xw.get("cpu", ["", ""])[0]; rows[-1]["b_softirq_pct"] = xw.get("cpu", ["", ""])[1]
+        for k in range(B_N): rows[-1][f"b_core{k}_pct"] = xw.get(f"cpu{k}", [""])[0]
+        cores = [v for v in (rows[-1][f"b_core{k}_pct"] for k in range(B_N)) if v != ""]
+        rows[-1]["b_max_core_pct"] = max(cores) if cores else ""
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("test", choices=list(TESTS) + ["hepsi"])
+    ap.add_argument("-t", type=int, default=60, help="süre (sn)")
+    ap.add_argument("-n", type=int, default=3, help="tekrar sayısı")
+    ap.add_argument("-P", type=int, default=20, help="paralel TCP akış")
+    ap.add_argument("-R", action="store_true", help="ters yön (B -> A)")
+    ap.add_argument("-a", action="store_true", help="mevcut CSV'nin sonuna ekle (tekrar numarası devam eder)")
+    a = ap.parse_args()
+    os.makedirs(OUTDIR, exist_ok=True)
+    tests = list(TESTS) if a.test == "hepsi" else [a.test]
+
+    print("B'de iperf3 server başlatılıyor...")
+    sh(f"ssh {BHOST} \"pkill -x iperf3; pkill -f '[c]pusampler'; sleep 0.5; iperf3 -s -D\"", check=True)
+    time.sleep(1)
+
+    for test in tests:
+        print(f"\n=== {test} ===")
+        ensure_tunnel(test)
+        suffix = ("_P%d" % a.P if a.P != 20 else "") + ("_ters" if a.R else "")
+        path = os.path.join(OUTDIR, f"{test}{suffix}.csv")
+        all_rows, start = [], 0
+        if a.a and os.path.exists(path):
+            with open(path) as f:
+                start = max((int(r["run"]) for r in csv.DictReader(f)), default=0)
+        for run in range(start + 1, start + a.n + 1):
+            rows = run_once(test, run, a)
+            all_rows += rows
+            body = [r for r in rows if r["second"] > WARMUP]
+            def avg(k):
+                v = [r[k] for r in body if r[k] == r[k]]  # NaN'ları atla
+                return sum(v) / len(v) if v else float("nan")
+            def avgn(k):
+                v = [r[k] for r in body if isinstance(r[k], (int, float))]
+                return round(sum(v) / len(v), 2) if v else ""
+            mbps, cpu = avg("throughput_mbps"), avg("cpu_total_pct")
+            retr = sum(r["retransmits"] or 0 for r in rows)
+            print(f"  tekrar {run}: {mbps:8.1f} Mbit/s | A CPU %{cpu:5.1f} (en yoğun thread %{avg('cpu_max_core_pct'):5.1f})"
+                  f" | B CPU %{avgn('b_cpu_pct')} (en yoğun %{avgn('b_max_core_pct')}) | retrans {retr}")
+            summ = os.path.join(OUTDIR, "ozet.csv")
+            new = not os.path.exists(summ)
+            with open(summ, "a", newline="") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(["time", "test", "options", "run", "duration_s", "avg_throughput_mbps",
+                                "avg_cpu_total_pct", "avg_cpu_softirq_pct", "avg_cpu_max_core_pct",
+                                "retransmits", "mbps_per_cpu_pct", "avg_b_cpu_pct", "avg_b_max_core_pct"]
+                               + [f"avg_a_core{k}_pct" for k in range(A_N)] + [f"avg_b_core{k}_pct" for k in range(B_N)])
+                w.writerow([rows[0]["time"], test, f"P{a.P}" + ("_ters" if a.R else ""), run, a.t, round(mbps, 2),
+                            round(cpu, 2), round(avg("cpu_softirq_pct"), 2), round(avg("cpu_max_core_pct"), 2),
+                            retr, round(mbps / cpu, 2) if cpu else "", avgn("b_cpu_pct"), avgn("b_max_core_pct")]
+                           + [avgn(f"a_core{k}_pct") for k in range(A_N)] + [avgn(f"b_core{k}_pct") for k in range(B_N)])
+            time.sleep(3)
+        append = a.a and os.path.exists(path)
+        with open(path, "a" if append else "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(all_rows[0]))
+            if not append: w.writeheader()
+            w.writerows(all_rows)
+        print(f"  -> {path}")
+    print(f"\nÖzet: {os.path.join(OUTDIR, 'ozet.csv')}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# wgmtu <arayüz> : WireGuard arayüz MTU'su = ens7 MTU - 60 (IPv4 dış başlık 20 + UDP 8 + WG 32)
+# wg0/wg1 config'lerinde PostUp olarak çağrılır; wg-quick her açılışta doğru MTU'yu verir.
+IF=${1:?arayüz ver}; M=$(cat /sys/class/net/ens7/mtu)
+ip link set dev "$IF" mtu $((M - 60))

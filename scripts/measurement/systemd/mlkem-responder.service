@@ -1,0 +1,10 @@
+[Unit]
+Description=ML-KEM-768 PSK responder for wg1 (lab)
+Wants=network-online.target
+After=network-online.target wg-quick@wg1.service
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:7777,bind=192.168.6.141,reuseaddr,fork EXEC:/home/claude/repo_work/sim/usr/local/sbin/mlkem-wg-responder
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

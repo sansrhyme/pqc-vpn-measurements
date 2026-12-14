@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# stdin: A'nın ML-KEM-768 public key'i -> stdout: ciphertext. PSK'yı türetip wg1'e uygular.
+set -euo pipefail
+O=/opt/openssl35/bin/openssl
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+cat > "$T/pub.pem"
+$O pkeyutl -encap -pubin -inkey "$T/pub.pem" -out "$T/ct.bin" -secret "$T/ss.bin" >/dev/null
+umask 077
+{ printf 'wg-mlkem768-psk-v1'; cat "$T/ss.bin"; } | $O dgst -sha256 -binary | base64 > /home/claude/repo_work/sim/etc/wireguard/wg1.psk
+P=$(wg show wg1 peers 2>/dev/null | head -1)
+if [ -n "$P" ]; then wg set wg1 peer "$P" preshared-key /home/claude/repo_work/sim/etc/wireguard/wg1.psk; fi
+cat "$T/ct.bin"

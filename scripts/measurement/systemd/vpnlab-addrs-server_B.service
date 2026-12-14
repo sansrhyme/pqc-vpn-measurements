@@ -1,0 +1,10 @@
+[Unit]
+Description=VPN lab IPsec endpoint addresses on lo
+Before=strongswan.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'ip addr replace 10.10.20.1/32 dev lo; ip addr replace 10.10.21.1/32 dev lo'
+ExecStop=/bin/sh -c 'ip addr del 10.10.20.1/32 dev lo; ip addr del 10.10.21.1/32 dev lo'
+[Install]
+WantedBy=multi-user.target

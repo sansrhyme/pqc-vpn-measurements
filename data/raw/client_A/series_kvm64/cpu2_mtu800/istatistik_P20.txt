@@ -1,0 +1,14 @@
+Seçenek: P20
+
+test                  n      Mbit/s ort ± std                %95 GA     CPU % ort ± std
+lan                  10        892.6 ± 0.1          892.5 – 892.6         7.38 ± 0.73
+wireguard            10        821.0 ± 0.2          820.8 – 821.1        51.34 ± 0.28
+wireguard+mlkem768   10        820.9 ± 0.1          820.8 – 821.0        50.99 ± 0.33
+ipsec                10        827.9 ± 0.3          827.7 – 828.2        26.87 ± 2.11
+ipsec+mlkem768       10        828.1 ± 0.1          828.0 – 828.2        26.94 ± 1.60
+
+Klasik vs PQC (Welch t-testi, p < 0.05 ise fark anlamlı):
+  wireguard+mlkem768   throughput fark   -0.06 (-0.01%)  p=0.394  -> anlamlı fark YOK
+  wireguard+mlkem768   CPU        fark   -0.35 (-0.69%)  p=0.020  -> ANLAMLI fark
+  ipsec+mlkem768       throughput fark   +0.17 (+0.02%)  p=0.155  -> anlamlı fark YOK
+  ipsec+mlkem768       CPU        fark   +0.07 (+0.25%)  p=0.938  -> anlamlı fark YOK

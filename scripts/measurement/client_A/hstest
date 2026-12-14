@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""
+El sıkışma (handshake) yük testi - A'da (istemci) çalışır.
+Belirlenen süre boyunca tüneli art arda SIFIRDAN kurar (handshake fırtınası),
+her saniye için A CPU kullanımını ve o saniyede tamamlanan handshake sayısını CSV'ye yazar.
+
+  sudo hstest <ipsec|ipsec+mlkem768|wireguard|wireguard+mlkem768> [-t 60] [-k etiket]
+
+Çıktı: ~/teztestleri/sonuclar/<test>_handshake.csv  ve  handshake_ozet.csv
+"""
+import argparse, csv, datetime, os, subprocess, sys, threading, time
+
+U = os.environ.get("SUDO_USER", "sefa")
+BHOST = "sefa@192.168.6.141"
+OUTDIR = f"/home/{U}/teztestleri/sonuclar"
+OSSL = "/opt/openssl35/bin/openssl"
+
+TESTS = {
+    "ipsec":              dict(kind="ipsec", conn="bench-classic", dst="10.10.20.1", src="10.10.20.2"),
+    "ipsec+mlkem768":     dict(kind="ipsec", conn="bench-pqc",     dst="10.10.21.1", src="10.10.21.2"),
+    "wireguard":          dict(kind="wg", pqc=False, ifc="wg0", dst="10.10.10.1", src="10.10.10.2",
+                               ep="192.168.6.141:51820", aip="10.10.10.1/32"),
+    "wireguard+mlkem768": dict(kind="wg", pqc=True,  ifc="wg1", dst="10.10.11.1", src="10.10.11.2",
+                               ep="192.168.6.141:51821", aip="10.10.11.1/32"),
+}
+
+KEM = f"""set -e; T=$(mktemp -d); trap 'rm -rf $T' EXIT
+{OSSL} genpkey -algorithm ML-KEM-768 -out $T/k.pem 2>/dev/null
+{OSSL} pkey -in $T/k.pem -pubout -out $T/pub.pem
+socat -t5 - TCP:192.168.6.141:7777 < $T/pub.pem > $T/ct.bin
+{OSSL} pkeyutl -decap -inkey $T/k.pem -in $T/ct.bin -secret $T/ss.bin >/dev/null
+{{ printf 'wg-mlkem768-psk-v1'; cat $T/ss.bin; }} | {OSSL} dgst -sha256 -binary | base64 > $T/psk
+wg set "$IFC" peer "$PEER" preshared-key $T/psk endpoint "$EP" allowed-ips "$AIP"
+"""
+
+
+def sh(cmd, **kw):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, **kw)
+
+
+def read_cpu():
+    out = {}
+    for line in open("/proc/stat"):
+        if line.startswith("cpu"):
+            p = line.split(); out[p[0]] = [int(x) for x in p[1:9]]
+    return out
+
+
+def pct(a, b):
+    d = [y - x for x, y in zip(a, b)]; tot = sum(d) or 1
+    user, nice, system, idle, iowait, irq, softirq, steal = d
+    return dict(total=100 * (tot - idle - iowait) / tot, user=100 * (user + nice) / tot,
+                system=100 * system / tot, softirq=100 * softirq / tot)
+
+
+def proc_ticks(pid):
+    try:
+        p = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+        return int(p[11]) + int(p[12])  # utime + stime
+    except Exception:
+        return 0
+
+
+def b_read(path):
+    return sh(f"sudo -u {U} ssh {BHOST} cat {path}").stdout
+
+
+def b_busy():  # B tüm sistem: user nice system irq softirq steal (tick)
+    try:
+        p = b_read("/proc/stat").splitlines()[0].split()
+        v = [int(x) for x in p[1:9]]
+        return v[0] + v[1] + v[2] + v[5] + v[6] + v[7]
+    except Exception:
+        return None
+
+
+def b_charon_ticks(pid):
+    try:
+        p = b_read(f"/proc/{pid}/stat").rsplit(")", 1)[1].split()
+        return int(p[11]) + int(p[12])
+    except Exception:
+        return None
+
+
+LAST_INIT = [0.0]
+
+
+def one_handshake(c, peer):
+    if c["kind"] == "ipsec":
+        ok = sh(f"swanctl --initiate --child {c['conn']}").returncode == 0
+        sh(f"swanctl --terminate --ike {c['conn']}")
+        return ok
+    sh(f"wg set {c['ifc']} peer {peer} remove")
+    env = dict(os.environ, IFC=c["ifc"], PEER=peer, EP=c["ep"], AIP=c["aip"])
+    if c["pqc"]:
+        if subprocess.run(["bash", "-c", KEM], env=env, capture_output=True).returncode != 0:
+            return False
+    else:
+        sh(f"wg set {c['ifc']} peer {peer} endpoint {c['ep']} allowed-ips {c['aip']}")
+    gap = LAST_INIT[0] + 0.025 - time.monotonic()   # WG kernel sınırı: eş başına ~50 initiation/sn -> 25 ms kapı
+    if gap > 0: time.sleep(gap)
+    LAST_INIT[0] = time.monotonic()
+    for _ in range(50):  # ilk paket handshake'i tetikler; cevap gelene kadar bekle
+        if sh(f"ping -c1 -W0.2 -I {c['src']} {c['dst']}").returncode == 0:
+            return True
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("test", choices=list(TESTS))
+    ap.add_argument("-t", type=int, default=60, help="süre (sn)")
+    ap.add_argument("-k", default="normal", help="koşul etiketi (normal, zayif ...)")
+    a = ap.parse_args()
+    if os.geteuid() != 0: sys.exit("sudo ile çalıştır")
+    c = TESTS[a.test]; os.makedirs(OUTDIR, exist_ok=True)
+
+    peer, charon, wpid = None, None, None
+    if c["kind"] == "wg":
+        r = sh(f"wg show {c['ifc']} peers")
+        if r.returncode != 0 or not r.stdout.strip():
+            sys.exit(f"{c['ifc']} kapalı. Önce: sudo wg-quick up wg0  /  sudo wg1-pqc-up")
+        peer = r.stdout.split()[0]
+    else:
+        r = sh("pgrep -o charon-systemd || pgrep -o charon").stdout.split()
+        if not r: sys.exit("charon çalışmıyor: sudo systemctl start strongswan")
+        charon = r[0]
+        wpid = sh(f"sudo -u {U} ssh {BHOST} 'pgrep -o charon-systemd || pgrep -o charon'").stdout.strip()
+        if "ESTABLISHED" in sh(f"swanctl --list-sas --ike {c['conn']}").stdout:
+            sh(f"swanctl --terminate --ike {c['conn']}")
+
+    stamps, stop = [], threading.Event()
+    def worker():
+        while not stop.is_set():
+            if one_handshake(c, peer): stamps.append(time.monotonic())
+
+    print(f"=== {a.test}: {a.t} sn handshake yükü ===")
+    hz = os.sysconf("SC_CLK_TCK")
+    w0 = b_busy(); wc0 = b_charon_ticks(wpid) if wpid else None
+    th = threading.Thread(target=worker, daemon=True)
+    t_start, start = datetime.datetime.now(), time.monotonic()
+    prev, pch = read_cpu(), proc_ticks(charon) if charon else 0
+    th.start()
+    rows, nxt = [], start + 1
+    for sec in range(1, a.t + 1):
+        time.sleep(max(0, nxt - time.monotonic())); nxt += 1
+        cur, cch = read_cpu(), proc_ticks(charon) if charon else 0
+        p = pct(prev["cpu"], cur["cpu"])
+        cores = [pct(prev[k], cur[k])["total"] for k in cur if k != "cpu" and k in prev]
+        n = sum(1 for s in stamps if start + sec - 1 <= s < start + sec)
+        rows.append({"time": (t_start + datetime.timedelta(seconds=sec)).strftime("%Y-%m-%d %H:%M:%S"),
+                     "test": a.test, "second": sec, "handshakes": n,
+                     "cpu_total_pct": round(p["total"], 2), "cpu_user_pct": round(p["user"], 2),
+                     "cpu_system_pct": round(p["system"], 2), "cpu_softirq_pct": round(p["softirq"], 2),
+                     "cpu_max_core_pct": round(max(cores), 2) if cores else "",
+                     "charon_cpu_ms": round((cch - pch) * 1000 / hz, 1) if charon else ""})
+        print(f"  {sec:3d}. sn  handshake {n:3d} | CPU %{p['total']:5.1f}", end="\r")
+        prev, pch = cur, cch
+    stop.set(); th.join(10)
+    w1 = b_busy(); wc1 = b_charon_ticks(wpid) if wpid else None
+    total = len(stamps)
+    if total == 0: sys.exit("\nHiç handshake tamamlanamadı - tüneli kontrol et.")
+
+    path = os.path.join(OUTDIR, f"{a.test}_handshake" + ("" if a.k == "normal" else f"_{a.k}") + ".csv")
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+
+    body = rows[2:] or rows
+    cpu = sum(r["cpu_total_pct"] for r in body) / len(body)
+    hs = sum(r["handshakes"] for r in body) / len(body)
+    ncpu = len(os.sched_getaffinity(0))
+    cpu_ms_per_hs = cpu / 100 * ncpu * 1000 / hs if hs else float("nan")      # A: tüm sistem
+    b_ms = (w1 - w0) * 1000 / hz / total if (w0 is not None and w1 is not None) else ""
+    a_charon = sum(r["charon_cpu_ms"] for r in rows) / total if charon else ""
+    b_charon = (wc1 - wc0) * 1000 / hz / total if (wc0 is not None and wc1 is not None) else ""
+    r2 = lambda v: round(v, 2) if v != "" else ""
+    summ = os.path.join(OUTDIR, "handshake_ozet.csv"); new = not os.path.exists(summ)
+    with open(summ, "a", newline="") as f:
+        wr = csv.writer(f)
+        if new:
+            wr.writerow(["time", "test", "condition", "duration_s", "handshakes_total", "handshakes_per_s", "avg_cpu_total_pct",
+                         "a_cpu_ms_per_handshake", "b_cpu_ms_per_handshake",
+                         "a_charon_ms_per_handshake", "b_charon_ms_per_handshake"])
+        wr.writerow([rows[0]["time"], a.test, a.k, a.t, total, round(hs, 2), round(cpu, 2),
+                     round(cpu_ms_per_hs, 2), r2(b_ms), r2(a_charon), r2(b_charon)])
+    for p_ in (path, summ): os.chown(p_, int(sh(f"id -u {U}").stdout), int(sh(f"id -g {U}").stdout))
+    print(f"\n  toplam {total} handshake | {hs:.1f}/sn | CPU %{cpu:.1f} | "
+          f"CPU/handshake: A {cpu_ms_per_hs:.2f} ms, B {r2(b_ms)} ms"
+          + (f" | yalnız charon: A {r2(a_charon)} ms, B {r2(b_charon)} ms" if charon else ""))
+    print(f"  -> {path}")
+    # tüneli normal haline döndür
+    if c["kind"] == "ipsec":
+        sh(f"swanctl --initiate --child {c['conn']}")
+    elif not c["pqc"]:
+        sh(f"wg set {c['ifc']} peer {peer} endpoint {c['ep']} allowed-ips {c['aip']} persistent-keepalive 25")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this dataset or these scripts, please cite the archived dataset and the related article."
+title: "pqc-vpn-measurements: WireGuard and IPsec with ML-KEM-768 – measurement data and scripts"
+type: dataset
+version: "1.0.0"
+date-released: "2026-12-14"
+license: CC-BY-4.0
+authors:
+  - family-names: "Kırmızı"
+    given-names: "Sefa"
+  - family-names: "Köroğlu"
+    given-names: "Tahsin"
+  - family-names: "Cığır"
+    given-names: "Yiğitcan"
+  - family-names: "Demirdelen"
+    given-names: "Tuğçe"
+keywords: [WireGuard, IPsec, IKEv2, strongSwan, ML-KEM, post-quantum cryptography, VPN performance, MTU]

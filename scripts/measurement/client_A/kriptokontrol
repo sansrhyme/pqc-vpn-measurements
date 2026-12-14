@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Her senaryoda iperf çalışırken ens7'den (kablo) geçen paketleri yakalar ve sınıflandırır.
+IF=ens7; BHOST=192.168.6.141; U=${SUDO_USER:-sefa}
+declare -A T=([lan]="192.168.6.141 192.168.6.140" [wireguard]="10.10.10.1 10.10.10.2"
+  [wireguard+mlkem768]="10.10.11.1 10.10.11.2" [ipsec]="10.10.20.1 10.10.20.2" [ipsec+mlkem768]="10.10.21.1 10.10.21.2")
+sudo -u $U ssh sefa@$BHOST 'pgrep -x iperf3 >/dev/null || iperf3 -s -D'
+echo "Zaman: $(date '+%F %T')"
+printf "\n%-20s %10s %10s %10s %12s %12s\n" TEST TOPLAM ESP WG_UDP "AÇIK_TCP5201" "AÇIK_ICMP"
+for t in lan wireguard wireguard+mlkem768 ipsec ipsec+mlkem768; do
+  set -- ${T[$t]}; DST=$1; SRC=$2; F=/tmp/kk_${t//+/_}.pcap
+  rm -f $F; timeout 7 tcpdump -Z root -ni $IF -s 96 -w $F "host $BHOST and not port 22" 2>/dev/null & sleep 1
+  sudo -u $U iperf3 -c $DST -B $SRC -t 4 >/dev/null 2>&1
+  ping -c 3 -I $SRC $DST >/dev/null 2>&1
+  wait
+  c() { tcpdump -nr $F "$1" 2>/dev/null | wc -l; }
+  printf "%-20s %10s %10s %10s %12s %12s\n" $t $(c "") $(c "esp") $(c "udp port 51820 or udp port 51821") \
+         $(c "tcp port 5201") $(c "icmp and host $DST")
+done
+for t in ipsec wireguard lan; do echo -e "\nÖrnek paketler ($t):"; tcpdump -nr /tmp/kk_$t.pcap -c 3 2>/dev/null; done

@@ -1,0 +1,30 @@
+{
+  "title": "pqc-vpn-measurements: WireGuard and IPsec with ML-KEM-768 - measurement data and scripts",
+  "upload_type": "dataset",
+  "description": "Raw measurement data (CSV), measurement and analysis scripts, and key-free configuration examples supporting the article on the performance impact of ML-KEM-768 post-quantum key exchange in WireGuard and IPsec (IKEv2/ESP) tunnels. Two KVM virtual machines over a 1 Gbit/s link; client CPU counts 4/2/1 and link MTU 400/800/1500 bytes; steady-state throughput and per-core CPU (iperf3, 20 parallel streams), handshake cost, tunnel setup time and session tests. See README.md and DATA_DICTIONARY.md.",
+  "creators": [
+    {
+      "name": "Kırmızı, Sefa"
+    },
+    {
+      "name": "Köroğlu, Tahsin"
+    },
+    {
+      "name": "Cığır, Yiğitcan"
+    },
+    {
+      "name": "Demirdelen, Tuğçe"
+    }
+  ],
+  "license": "cc-by-4.0",
+  "keywords": [
+    "WireGuard",
+    "IPsec",
+    "IKEv2",
+    "strongSwan",
+    "ML-KEM",
+    "post-quantum cryptography",
+    "VPN performance",
+    "MTU"
+  ]
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# cpukisit set N : ilk N mantıksal çekirdek açık, diğerleri kapalı (cpu0 her zaman açık)
+# cpukisit off   : tüm çekirdekler açık
+# (EN) cpukisit set N : keep the first N logical CPUs online (cpu0 always online); cpukisit off : all CPUs online
+case ${1:-} in
+  set) N=${2:?sayı ver}
+       for c in /sys/devices/system/cpu/cpu[0-9]*; do [ -f $c/online ] || continue; i=${c##*cpu}
+         if [ "$i" -lt "$N" ]; then echo 1 > $c/online; else echo 0 > $c/online; fi; done ;;
+  off) for c in /sys/devices/system/cpu/cpu[0-9]*/online; do echo 1 > $c; done ;;
+  *) echo "kullanım: cpukisit set N | off"; exit 1 ;;
+esac
+echo "çevrimiçi çekirdek: $(nproc) ($(cat /sys/devices/system/cpu/online))"

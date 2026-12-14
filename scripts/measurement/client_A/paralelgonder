@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""paralelgonder HEDEF KAYNAK BAYT P
+P paralel TCP bağlantısıyla HEDEF:5301'deki blob-sink'e toplam BAYT gönderir (KAYNAK adresinden).
+Her bağlantı payını gönderip yazma yönünü kapatır, blob-sink'in geri yazdığı bayt sayısını okur.
+Çıktı: alınan toplam bayt (hepsi geldiyse BAYT'a eşittir)."""
+import socket, sys, threading
+dst, src, total, P = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+shares = [total // P + (1 if i < total % P else 0) for i in range(P)]
+got = [0] * P
+buf = memoryview(bytes(131072))
+def worker(i):
+    try:
+        s = socket.create_connection((dst, 5301), timeout=60, source_address=(src, 0))
+        n = shares[i]
+        while n > 0:
+            n -= s.send(buf[:min(n, len(buf))])
+        s.shutdown(socket.SHUT_WR)
+        data = b""
+        while True:
+            c = s.recv(64)
+            if not c: break
+            data += c
+        s.close()
+        got[i] = int(data.strip() or 0)
+    except Exception as e:
+        print(f"bağlantı {i}: {e}", file=sys.stderr)
+th = [threading.Thread(target=worker, args=(i,)) for i in range(P)]
+for t in th: t.start()
+for t in th: t.join()
+print(sum(got))

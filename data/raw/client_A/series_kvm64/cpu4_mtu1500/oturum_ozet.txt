@@ -1,0 +1,33 @@
+koşul   boyut test                    n  kurulum_ms   toplam_ms     etkin Mbit/s   CPU_ms
+normal   100M  ipsec+mlkem768         20        19.0       975.7     859.8 ± 1.0        364
+normal   1M    wireguard              20         4.2        48.9     171.7 ± 4.2         50
+normal   1M    ipsec                  20        13.7        56.2     149.2 ± 3.4         60
+normal   100M  wireguard              20         4.3       965.8     868.5 ± 0.7        746
+kayipli  10M   wireguard+mlkem768     20       167.6      1304.9      67.5 ± 13.8       229
+normal   10M   ipsec                  20        13.5       137.5     610.3 ± 5.9        101
+kayipli  1M    wireguard              20        43.1       445.5      31.0 ± 16.2        61
+kayipli  1M    ipsec                  20        73.9       508.2      26.7 ± 13.4        64
+normal   10M   ipsec+mlkem768         20        18.6       142.9     587.2 ± 7.8        106
+normal   100M  wireguard+mlkem768     20        39.6      1001.3     837.7 ± 1.2        766
+kayipli  10M   ipsec                  20       324.3      1513.8      64.9 ± 16.6       110
+kayipli  10M   ipsec+mlkem768         20       299.7      1390.0      69.1 ± 16.8       128
+normal   10M   wireguard              20         4.2       128.5     652.6 ± 3.5        120
+normal   1M    wireguard+mlkem768     20        39.1        83.4     100.6 ± 1.4         72
+normal   1M    ipsec+mlkem768         20        19.3        62.4     134.5 ± 4.1         64
+normal   100M  ipsec                  20        13.7       970.3     864.5 ± 0.6        408
+kayipli  10M   wireguard              20        43.1      1156.2      75.1 ± 13.3       177
+kayipli  1M    wireguard+mlkem768     20       180.9       468.0      24.6 ± 9.7         82
+kayipli  1M    ipsec+mlkem768         20       299.9       462.6      30.9 ± 7.8         70
+normal   10M   wireguard+mlkem768     20        40.4       165.7     506.7 ± 13.5       152
+
+PQC etkisi (etkin throughput değişimi):
+  normal   100M  ipsec         -0.5%
+  kayipli  10M   wireguard    -10.1%
+  normal   10M   ipsec         -3.8%
+  normal   100M  wireguard     -3.5%
+  kayipli  10M   ipsec         +6.5%
+  normal   1M    ipsec         -9.9%
+  normal   1M    wireguard    -41.4%
+  kayipli  1M    ipsec        +15.9%
+  kayipli  1M    wireguard    -20.5%
+  normal   10M   wireguard    -22.4%

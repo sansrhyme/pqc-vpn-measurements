@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Oturum testlerinin özeti: test / boyut / koşul başına ortalamalar ve klasik->PQC farkı
+cd ~/teztestleri/sonuclar 2>/dev/null || cd "$1"
+tail -q -n +2 *_oturum.csv | awk -F, '
+{ k=$4"|"$3"|"$2; n[k]++; su[k]+=$6; to[k]+=$8; ef[k]+=$9; cp[k]+=$10; ef2[k]+=$9*$9 }
+END{
+  printf "%-8s %-5s %-20s %4s %11s %11s %16s %8s\n","koşul","boyut","test","n","kurulum_ms","toplam_ms","etkin Mbit/s","CPU_ms"
+  for (k in n) { split(k,a,"|"); m=ef[k]/n[k]; sd=(n[k]>1)?sqrt((ef2[k]-n[k]*m*m)/(n[k]-1)):0
+    printf "%-8s %-5s %-20s %4d %11.1f %11.1f %9.1f ± %-5.1f %8.0f\n",a[1],a[2],a[3],n[k],su[k]/n[k],to[k]/n[k],m,sd,cp[k]/n[k]
+    M[k]=m }
+  print "\nPQC etkisi (etkin throughput değişimi):"
+  for (k in n) { split(k,a,"|"); if (a[3] ~ /mlkem/) { b=a[3]; sub(/\+mlkem768/,"",b); kb=a[1]"|"a[2]"|"b
+    if (kb in M) printf "  %-8s %-5s %-10s %+7.1f%%\n", a[1], a[2], b, 100*(M[k]-M[kb])/M[kb] } }
+}' 

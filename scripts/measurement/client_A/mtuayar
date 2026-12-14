@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# mtuayar <MTU> : ens7 MTU'sunu ayarlar, açık WireGuard arayüzlerini (wg0/wg1) MTU-60 yapar.
+# Kalıcı değildir; yeniden başlatınca 1500'e döner.
+M=${1:?MTU ver}
+[ "$M" -ge 68 ] && [ "$M" -le 9216 ] || { echo "MTU 68..9216 olmalı"; exit 1; }
+ip link set dev ens7 mtu "$M" || exit 1
+for w in wg0 wg1; do ip link show $w >/dev/null 2>&1 && /usr/local/sbin/wgmtu $w; done
+ip route flush cache 2>/dev/null
+echo "$(ip -4 -o addr show ens7 | awk "{print \$4}"): ens7=$(cat /sys/class/net/ens7/mtu) wg0=$(cat /sys/class/net/wg0/mtu 2>/dev/null || echo -) wg1=$(cat /sys/class/net/wg1/mtu 2>/dev/null || echo -)"

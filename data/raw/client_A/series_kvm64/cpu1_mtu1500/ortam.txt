@@ -1,0 +1,36 @@
+Fri Oct 30 09:55:34 AM +03 2026
+A çekirdek: 1 (çevrimiçi 0) | MTU: 1500 | etiket: kvm64 | paralel: 20
+7.0.0-38-generic
+model name	: Intel(R) Xeon(R) Gold 6326 CPU @ 2.90GHz
+OpenSSL 3.5.4 30 Sep 2025 (Library: OpenSSL 3.5.4 30 Sep 2025)
+strongSwan 6.1.0 charon-systemd (Linux, 7.0.0-38-generic, x86_64)
+--- CPU bayrakları (A)
+flags		: fpu de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 syscall nx lm constant_tsc rep_good nopl xtopology cpuid tsc_known_freq pni cx16 x2apic aes hypervisor lahf_lm cpuid_fault pti
+--- kernel kripto sürücüleri (A)
+driver       : aes-lib
+driver       : cbc-aes-aesni
+driver       : ctr-aes-aesni
+driver       : cts-cbc-aes-aesni
+driver       : drbg_nopr_ctr_aes128
+driver       : drbg_nopr_ctr_aes192
+driver       : drbg_nopr_ctr_aes256
+driver       : drbg_pr_ctr_aes128
+driver       : drbg_pr_ctr_aes192
+driver       : drbg_pr_ctr_aes256
+driver       : ecb-aes-aesni
+driver       : ecb(aes-lib)
+driver       : generic-gcm-aesni
+driver       : ghash-generic
+driver       : rfc4106-gcm-aesni
+driver       : seqiv(rfc4106-gcm-aesni)
+driver       : xts-aes-aesni
+--- anahtar değişimi algoritma maliyeti (bu çekirdek ayarında)
+                              op      op/s
+ 253 bits ecdh (X25519)   0.0000s  23762.6
+                               keygen    encaps    decaps keygens/s  encaps/s  decaps/s
+                 ML-KEM-768 0.000043s 0.000025s 0.000037s   23342.9   40606.2   26928.3
+--- B
+192.168.6.141 10.10.10.1 10.10.11.1 
+4
+model name	: Intel(R) Xeon(R) Silver 4410Y
+--- saat farkı (B - A, sn): 0.127

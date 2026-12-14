@@ -1,0 +1,9 @@
+[Unit]
+Description=VPN lab veri alıcısı (oturum ve ölçek testleri, TCP 5301)
+After=network-online.target
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:5301,reuseaddr,fork,backlog=128 EXEC:/usr/local/sbin/blob-count
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

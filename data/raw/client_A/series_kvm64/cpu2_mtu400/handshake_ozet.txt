@@ -1,0 +1,13 @@
+time                 test                condition  duration_s  handshakes_total  handshakes_per_s  avg_cpu_total_pct  a_cpu_ms_per_handshake  b_cpu_ms_per_handshake  a_charon_ms_per_handshake  b_charon_ms_per_handshake
+2026-10-30 03:45:28  wireguard           normal     60          2395              39.9              9.33               4.67                    0.97                                               
+2026-10-30 03:46:29  wireguard+mlkem768  normal     60          1510              25.16             31.4               24.96                   21.97                                              
+2026-10-30 03:47:30  ipsec               normal     60          3605              60.17             53.53              17.79                   5.16                    3.38                       1.88
+2026-10-30 03:48:31  ipsec+mlkem768      normal     60          2709              45.17             48.27              21.37                   9.21                    6.03                       4.46
+2026-10-30 03:49:33  ipsec+mlkem768      normal     60          2721              45.33             48.42              21.36                   9.14                    6.02                       4.33
+2026-10-30 03:50:34  ipsec               normal     60          3611              60.14             54.33              18.07                   5.13                    3.35                       1.89
+2026-10-30 03:51:35  wireguard+mlkem768  normal     60          1510              25.16             31.59              25.12                   21.79                                              
+2026-10-30 03:52:35  wireguard           normal     60          2395              39.9              9.32               4.67                    0.98                                               
+2026-10-30 03:53:36  wireguard           normal     60          2395              39.9              9.31               4.67                    0.96                                               
+2026-10-30 03:54:37  wireguard+mlkem768  normal     60          1510              25.16             31.8               25.29                   21.6                                               
+2026-10-30 03:55:38  ipsec               normal     60          3630              60.47             54.13              17.9                    5.04                    3.34                       1.77
+2026-10-30 03:56:39  ipsec+mlkem768      normal     60          2738              45.62             49.33              21.62                   8.85                    6.04                       4.19

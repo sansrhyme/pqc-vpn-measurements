@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# sudo mtubul : A ile B arasında çalışan en yüksek MTU'yu bulur (jumbo frame desteği var mı?)
+# İki tarafı aday MTU'ya ayarlar, iki yönde de "bölme yasak" (DF) ping dener. Sonuç -> /etc/vpnlab-mtu
+U=${SUDO_USER:-sefa}; B=192.168.6.141
+[ "$EUID" -eq 0 ] || { echo "sudo ile çalıştır"; exit 1; }
+bset() { sudo -u $U ssh -o ConnectTimeout=5 sefa@$B "sudo mtuayar $1" >/dev/null; }
+dene() {  # $1 = MTU; iki yönde DF ping
+  ping -c2 -W1 -M do -s $(( $1 - 28 )) $B >/dev/null 2>&1 &&
+  sudo -u $U ssh -o ConnectTimeout=5 sefa@$B "ping -c2 -W1 -M do -s $(( $1 - 28 )) 192.168.6.140" >/dev/null 2>&1
+}
+EN=1500
+for M in 9000 8192 6000 4000 3000 2000 1600; do
+  bset $M; mtuayar $M >/dev/null
+  if dene $M; then EN=$M; echo "  MTU $M: ÇALIŞIYOR"; break; else echo "  MTU $M: geçmiyor"; fi
+done
+mtuayar 1500 >/dev/null; bset 1500
+for M in 400 800 1500; do bset $M; mtuayar $M >/dev/null; dene $M && echo "  MTU $M: ÇALIŞIYOR" || echo "  MTU $M: SORUN"; done
+mtuayar 1500 >/dev/null; bset 1500
+if [ "$EN" -gt 1500 ]; then L="400 800 1500 $EN"; else L="400 800 1500"; echo "  !! 1500 üstü MTU A-B yolunda geçmiyor (Proxmox köprüsü/switch jumbo desteklemiyor)"; fi
+echo "MTU_LISTE=\"$L\"" > /etc/vpnlab-mtu
+echo ">> test edilecek MTU'lar: $L  (/etc/vpnlab-mtu)"

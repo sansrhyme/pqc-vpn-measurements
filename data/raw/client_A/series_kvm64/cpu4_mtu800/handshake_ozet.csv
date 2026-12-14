@@ -1,0 +1,13 @@
+time,test,condition,duration_s,handshakes_total,handshakes_per_s,avg_cpu_total_pct,a_cpu_ms_per_handshake,b_cpu_ms_per_handshake,a_charon_ms_per_handshake,b_charon_ms_per_handshake
+2026-10-30 00:58:11,wireguard,normal,60,2395,39.9,4.6,4.62,0.93,,
+2026-10-30 00:59:12,wireguard+mlkem768,normal,60,1555,25.91,16.5,25.47,20.53,,
+2026-10-30 01:00:13,ipsec,normal,60,3866,64.43,28.9,17.94,4.73,3.29,1.67
+2026-10-30 01:01:14,ipsec+mlkem768,normal,60,2938,48.93,26.08,21.32,8.46,5.9,4.08
+2026-10-30 01:02:15,ipsec+mlkem768,normal,60,2905,48.36,26.29,21.74,8.48,5.96,4.01
+2026-10-30 01:03:16,ipsec,normal,60,3925,65.41,28.96,17.71,4.67,3.26,1.7
+2026-10-30 01:04:17,wireguard+mlkem768,normal,60,1565,26.07,16.37,25.11,20.54,,
+2026-10-30 01:05:17,wireguard,normal,60,2395,39.9,4.67,4.68,0.92,,
+2026-10-30 01:06:18,wireguard,normal,60,2395,39.9,4.68,4.69,0.89,,
+2026-10-30 01:07:19,wireguard+mlkem768,normal,60,1553,25.86,16.51,25.53,20.59,,
+2026-10-30 01:08:20,ipsec,normal,60,3880,64.69,28.96,17.91,4.73,3.32,1.71
+2026-10-30 01:09:21,ipsec+mlkem768,normal,60,2937,48.95,26.13,21.35,8.21,5.89,4.04

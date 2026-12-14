@@ -1,0 +1,3 @@
+#!/bin/sh
+# blob-sink: gelen veriyi say, bayt sayısını geri yaz
+exec wc -c

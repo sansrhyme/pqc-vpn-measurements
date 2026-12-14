@@ -1,0 +1,23 @@
+Zaman: 2026-10-30 04:14:44
+
+TEST                     TOPLAM        ESP     WG_UDP AÇIK_TCP5201   AÇIK_ICMP
+lan                       67777          0          0        67775            2
+wireguard                663610          0     663610            0            0
+wireguard+mlkem768       662368          0     662368            0            0
+ipsec                    655302     655301          1            0            0
+ipsec+mlkem768           657920     657919          1            0            0
+
+Örnek paketler (ipsec):
+04:15:17.689757 IP 192.168.6.140 > 192.168.6.141: ESP(spi=0xc905c825,seq=0x3), length 96
+04:15:17.690343 IP 192.168.6.141 > 192.168.6.140: ESP(spi=0xc2966d35,seq=0x3), length 96
+04:15:17.690380 IP 192.168.6.140 > 192.168.6.141: ESP(spi=0xc905c825,seq=0x4), length 88
+
+Örnek paketler (wireguard):
+04:14:52.941777 IP 192.168.6.140.51820 > 192.168.6.141.51820: UDP, length 96
+04:14:52.942460 IP 192.168.6.141.51820 > 192.168.6.140.51820: UDP, length 96
+04:14:52.942544 IP 192.168.6.140.51820 > 192.168.6.141.51820: UDP, length 96
+
+Örnek paketler (lan):
+04:14:45.252187 IP 192.168.6.140.39351 > 192.168.6.141.5201: Flags [S], seq 2154019613, win 65360, options [mss 760,sackOK,TS val 2876385048 ecr 0,nop,wscale 10], length 0
+04:14:45.252414 IP 192.168.6.141.5201 > 192.168.6.140.39351: Flags [S.], seq 3523920350, ack 2154019614, win 65076, options [mss 760,sackOK,TS val 428269923 ecr 2876385048,nop,wscale 10], length 0
+04:14:45.252431 IP 192.168.6.140.39351 > 192.168.6.141.5201: Flags [.], ack 1, win 64, options [nop,nop,TS val 2876385049 ecr 428269923], length 0

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Oturum testi: her tekrarda tünel SIFIRDAN kurulur -> SIZE kadar veri aktarılır -> kapatılır.
+#   sudo oturumtest <wireguard|wireguard+mlkem768|ipsec|ipsec+mlkem768> <1M|10M|100M> [tekrar=20] [etiket] [paralel=20]
+# Çıktı: ~/teztestleri/sonuclar/<test>_oturum.csv  (her satır bir oturum)
+set -uo pipefail
+TEST=${1:-}; SIZE=${2:-}; N=${3:-20}; TAG=${4:-normal}; PAR=${5:-20}
+U=${SUDO_USER:-sefa}; BHOST=192.168.6.141
+O=/opt/openssl35/bin/openssl
+OUT=/home/$U/teztestleri/sonuclar; mkdir -p "$OUT"; chown "$U" "$OUT"
+CSV="$OUT/${TEST}_oturum.csv"
+[ "$EUID" -eq 0 ] || { echo "sudo ile çalıştır"; exit 1; }
+
+case $TEST in
+  wireguard)          IF=wg0; DST=10.10.10.1; SRC=10.10.10.2; EP=$BHOST:51820; AIP=10.10.10.1/32 ;;
+  wireguard+mlkem768) IF=wg1; DST=10.10.11.1; SRC=10.10.11.2; EP=$BHOST:51821; AIP=10.10.11.1/32 ;;
+  ipsec)              CONN=bench-classic; DST=10.10.20.1; SRC=10.10.20.2 ;;
+  ipsec+mlkem768)     CONN=bench-pqc;     DST=10.10.21.1; SRC=10.10.21.2 ;;
+  *) echo "kullanım: sudo oturumtest <wireguard|wireguard+mlkem768|ipsec|ipsec+mlkem768> <1M|10M|100M> [tekrar] [etiket]"; exit 1 ;;
+esac
+BYTES=$(numfmt --from=iec "$SIZE") || exit 1
+HZ=$(getconf CLK_TCK)
+busy() { awk '/^cpu /{print $2+$3+$4+$7+$8+$9}' /proc/stat; }   # user nice system irq softirq steal
+now()  { date +%s%N; }
+
+# Hazırlık: arayüzler açık mı, B veri alıcısı (blob-sink) çalışıyor mu
+if [ -n "${IF:-}" ]; then
+  ip link show "$IF" >/dev/null 2>&1 || { echo "$IF kapalı. Önce: sudo wg-quick up wg0  /  sudo wg1-pqc-up"; exit 1; }
+  PEER=$(wg show "$IF" peers | head -1)
+fi
+sudo -u "$U" ssh sefa@$BHOST 'systemctl is-active --quiet blob-sink' || { echo "B'de blob-sink servisi çalışmıyor"; exit 1; }
+[ -f "$CSV" ] || echo "time,test,size,condition,run,setup_ms,transfer_ms,total_ms,effective_mbps,cpu_ms,paralel,mtu" > "$CSV"
+chown "$U" "$CSV"
+
+kem() {  # ML-KEM-768: anahtar üret, B'den ciphertext al, PSK türet -> $KT/psk
+  KT=$(mktemp -d)
+  $O genpkey -algorithm ML-KEM-768 -out "$KT/k.pem" 2>/dev/null &&
+  $O pkey -in "$KT/k.pem" -pubout -out "$KT/pub.pem" &&
+  socat -t5 - TCP:$BHOST:7777 < "$KT/pub.pem" > "$KT/ct.bin" &&
+  $O pkeyutl -decap -inkey "$KT/k.pem" -in "$KT/ct.bin" -secret "$KT/ss.bin" >/dev/null &&
+  { printf 'wg-mlkem768-psk-v1'; cat "$KT/ss.bin"; } | $O dgst -sha256 -binary | base64 > "$KT/psk"
+}
+
+wait_ping() { for _ in $(seq 100); do ping -c1 -W1 -I "$SRC" "$DST" >/dev/null 2>&1 && return 0; done; return 1; }
+
+ok=0
+for r in $(seq "$N"); do
+  # --- önceki oturumu kapat (süreye dahil değil)
+  if [ -n "${CONN:-}" ]; then swanctl --terminate --ike "$CONN" >/dev/null 2>&1; else wg set "$IF" peer "$PEER" remove; fi
+  sleep 1
+  c0=$(busy); t0=$(now)
+  # --- KURULUM (zamanlanır)
+  if [ -n "${CONN:-}" ]; then
+    swanctl --initiate --child "$CONN" >/dev/null 2>&1 || { echo "  $r: IKE kurulamadı"; continue; }
+  elif [ "$TEST" = wireguard+mlkem768 ]; then
+    kem || { echo "  $r: ML-KEM değişimi başarısız"; rm -rf "$KT"; continue; }
+    wg set "$IF" peer "$PEER" preshared-key "$KT/psk" endpoint "$EP" allowed-ips "$AIP" persistent-keepalive 25
+    rm -rf "$KT"
+  else
+    wg set "$IF" peer "$PEER" endpoint "$EP" allowed-ips "$AIP" persistent-keepalive 25
+  fi
+  wait_ping || { echo "  $r: tünel cevap vermedi"; continue; }
+  t1=$(now)
+  # --- AKTARIM (zamanlanır)
+  # veri B'deki blob-sink'e gönderilir; B aldığı bayt sayısını geri yazınca aktarım biter
+  # PAR paralel TCP bağlantısı, toplam BYTES (paralelgonder)
+  got=$(paralelgonder "$DST" "$SRC" "$BYTES" "$PAR" 2>/dev/null | tr -dc 0-9)
+  [ "$got" = "$BYTES" ] || { echo "  $r: aktarım hatası ($got/$BYTES bayt)"; continue; }
+  t2=$(now); c1=$(busy)
+  awk -v ts="$(date '+%F %T')" -v t="$TEST" -v s="$SIZE" -v c="$TAG" -v r="$r" -v t0="$t0" -v t1="$t1" -v t2="$t2" \
+      -v b="$BYTES" -v cpu=$(( (c1-c0)*1000/HZ )) -v p="$PAR" -v m="$(cat /sys/class/net/ens7/mtu)" 'BEGIN{
+      su=(t1-t0)/1e6; tr=(t2-t1)/1e6; to=(t2-t0)/1e6
+      printf "%s,%s,%s,%s,%d,%.1f,%.1f,%.1f,%.2f,%d,%d,%d\n", ts,t,s,c,r,su,tr,to,b*8/(to/1000)/1e6,cpu,p,m}' | tee -a "$CSV" |
+      awk -F, '{printf "  %s %-5s #%-3s kurulum %7s ms | aktarım %8s ms | etkin %8s Mbit/s\n", $2,$3,$5,$6,$7,$9}'
+  ok=$((ok+1))
+done
+# Kapanışta tüneli normal (sürekli) haline döndür
+if [ -n "${CONN:-}" ]; then swanctl --initiate --child "$CONN" >/dev/null 2>&1
+elif [ "$TEST" = wireguard ]; then wg set "$IF" peer "$PEER" endpoint "$EP" allowed-ips "$AIP" persistent-keepalive 25
+fi
+echo "Tamam: $ok/$N oturum -> $CSV"

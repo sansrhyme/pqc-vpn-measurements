@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""ozet.csv -> test başına ortalama ± std, %95 güven aralığı ve klasik/PQC Welch t-testi.
+Kullanım: vpnstat [P4|P4_ters|P1 ...]   (varsayılan: P4)"""
+import csv, math, os, statistics as st, sys
+from collections import defaultdict
+
+OPT = sys.argv[1] if len(sys.argv) > 1 else "P4"
+F = os.path.expanduser("~/teztestleri/sonuclar/ozet.csv")
+
+def betacf(a, b, x):
+    qab, qap, qam, c, d = a + b, a + 1, a - 1, 1.0, 1 - (a + b) * x / (a + 1)
+    d = 1 / (d if abs(d) > 1e-30 else 1e-30); h = d
+    for m in range(1, 200):
+        m2 = 2 * m
+        for aa in (m * (b - m) * x / ((qam + m2) * (a + m2)), -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))):
+            d = 1 + aa * d; d = 1 / (d if abs(d) > 1e-30 else 1e-30)
+            c = 1 + aa / c; c = c if abs(c) > 1e-30 else 1e-30
+            h *= d * c
+    return h
+
+def t_pvalue(t, df):  # iki yönlü p
+    if t == 0: return 1.0
+    x = df / (df + t * t)
+    bt = math.exp(math.lgamma((df + 1) / 2) - math.lgamma(df / 2) - math.lgamma(0.5) + df / 2 * math.log(x) + 0.5 * math.log(1 - x))
+    ib = bt * betacf(df / 2, 0.5, x) / (df / 2) if x < (df / 2 + 1) / (df / 2 + 0.5 + 2) else 1 - bt * betacf(0.5, df / 2, 1 - x) / 0.5
+    return min(1.0, ib)
+
+def tcrit(df):  # %95 iki yönlü kritik t (ikiye bölme ile)
+    lo, hi = 0.0, 50.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if t_pvalue(mid, df) > 0.05 else (lo, mid)
+    return (lo + hi) / 2
+
+def welch(a, b):
+    va, vb = st.variance(a) / len(a), st.variance(b) / len(b)
+    if va + vb == 0: return float("nan"), float("nan")
+    t = (st.mean(b) - st.mean(a)) / math.sqrt(va + vb)
+    df = (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1))
+    return t, t_pvalue(abs(t), df)
+
+d = defaultdict(lambda: defaultdict(list))
+for r in csv.DictReader(open(F)):
+    if r["options"] == OPT:
+        for k in ("avg_throughput_mbps", "avg_cpu_total_pct", "avg_cpu_max_core_pct"):
+            d[r["test"]][k].append(float(r[k]))
+
+order = ["lan", "wireguard", "wireguard+mlkem768", "ipsec", "ipsec+mlkem768"]
+print(f"Seçenek: {OPT}\n")
+print(f"{'test':<20}{'n':>3}{'Mbit/s ort ± std':>22}{'%95 GA':>22}{'CPU % ort ± std':>20}")
+for t in [x for x in order if x in d]:
+    v, c = d[t]["avg_throughput_mbps"], d[t]["avg_cpu_total_pct"]
+    n = len(v); sd = st.stdev(v) if n > 1 else 0
+    h = tcrit(n - 1) * sd / math.sqrt(n) if n > 1 else 0
+    print(f"{t:<20}{n:>3}{st.mean(v):>13.1f} ± {sd:<6.1f}{st.mean(v)-h:>12.1f} – {st.mean(v)+h:<7.1f}"
+          f"{st.mean(c):>11.2f} ± {st.stdev(c) if n > 1 else 0:.2f}")
+
+print("\nKlasik vs PQC (Welch t-testi, p < 0.05 ise fark anlamlı):")
+for a, b in (("wireguard", "wireguard+mlkem768"), ("ipsec", "ipsec+mlkem768")):
+    if a in d and b in d and len(d[a]["avg_throughput_mbps"]) > 1 and len(d[b]["avg_throughput_mbps"]) > 1:
+        for k, name in (("avg_throughput_mbps", "throughput"), ("avg_cpu_total_pct", "CPU")):
+            x, y = d[a][k], d[b][k]
+            t, p = welch(x, y)
+            diff = st.mean(y) - st.mean(x)
+            verdict = "ANLAMLI fark" if p < 0.05 else "anlamlı fark YOK"
+            print(f"  {b:<20} {name:<10} fark {diff:+7.2f} ({100*diff/st.mean(x):+.2f}%)  p={p:.3f}  -> {verdict}")

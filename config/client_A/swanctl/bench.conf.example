@@ -1,0 +1,56 @@
+# Example only: IKE pre-shared key removed. Place in /etc/swanctl/conf.d/
+connections {
+  bench-classic {
+    version = 2
+    local_addrs = 192.168.6.140
+    remote_addrs = 192.168.6.141
+    proposals = aes256gcm16-prfsha384-x25519
+    encap = no
+    local {
+      auth = psk
+      id = 192.168.6.140
+    }
+    remote {
+      auth = psk
+      id = 192.168.6.141
+    }
+    children {
+      bench-classic {
+        local_ts = 10.10.20.2/32
+        remote_ts = 10.10.20.1/32
+        esp_proposals = aes256gcm16
+        mode = tunnel
+      }
+    }
+  }
+  bench-pqc {
+    version = 2
+    local_addrs = 192.168.6.140
+    remote_addrs = 192.168.6.141
+    proposals = aes256gcm16-prfsha384-x25519-ke1_mlkem768
+    encap = no
+    local {
+      auth = psk
+      id = 192.168.6.140
+    }
+    remote {
+      auth = psk
+      id = 192.168.6.141
+    }
+    children {
+      bench-pqc {
+        local_ts = 10.10.21.2/32
+        remote_ts = 10.10.21.1/32
+        esp_proposals = aes256gcm16
+        mode = tunnel
+      }
+    }
+  }
+}
+secrets {
+  ike-bench {
+    id-a = 192.168.6.140
+    id-b = 192.168.6.141
+    secret = "<RANDOM_32_BYTE_BASE64_PSK>"
+  }
+}

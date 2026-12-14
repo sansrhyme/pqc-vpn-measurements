@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# ML-KEM-768 anahtar değişimi (socat ile B:7777) -> WireGuard PSK -> wg1'i aç
+set -euo pipefail
+. /home/claude/repo_work/sim/etc/vpnlab.conf
+O=/opt/openssl35/bin/openssl
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+wg-quick down wg1 >/dev/null 2>&1 || true
+t0=$(date +%s%N)
+$O genpkey -algorithm ML-KEM-768 -out "$T/k.pem" 2>/dev/null
+$O pkey -in "$T/k.pem" -pubout -out "$T/pub.pem"
+socat -t5 - TCP:$B_IP:7777 < "$T/pub.pem" > "$T/ct.bin"
+[ "$(stat -c%s "$T/ct.bin")" = 1088 ] || { echo "HATA: ciphertext alınamadı (B'de mlkem-responder çalışıyor mu?)"; exit 1; }
+$O pkeyutl -decap -inkey "$T/k.pem" -in "$T/ct.bin" -secret "$T/ss.bin" >/dev/null
+umask 077
+{ printf 'wg-mlkem768-psk-v1'; cat "$T/ss.bin"; } | $O dgst -sha256 -binary | base64 > /home/claude/repo_work/sim/etc/wireguard/wg1.psk
+t1=$(date +%s%N)
+echo "ML-KEM-768 değişimi: $(( (t1-t0)/1000000 )) ms | ciphertext $(stat -c%s "$T/ct.bin") bayt"
+wg-quick up wg1 >/dev/null 2>&1
+for i in $(seq 20); do ping -c1 -W1 -I 10.10.11.2 10.10.11.1 >/dev/null 2>&1 && break; done
+ping -c 3 -I 10.10.11.2 10.10.11.1 | tail -2
+wg show wg1 | grep -E "preshared|handshake"

@@ -1,0 +1,11 @@
+[Unit]
+Description=VPN lab sürekli yerel CPU/ağ kaydı (~/teztestleri/yerel_log)
+After=network-online.target
+[Service]
+User=sefa
+ExecStart=/usr/bin/python3 /usr/local/bin/cpulog
+Restart=always
+RestartSec=2
+Nice=-5
+[Install]
+WantedBy=multi-user.target
