@@ -7,7 +7,7 @@ Measurement data, scripts and configuration files for the study of the performan
 >
 > **Related article:** submitted to *IEEE Access* (bibliographic details will be added after publication).
 >
-> **Archived version:** see the Zenodo DOI badge / record linked to this repository.
+> **Archived version:** [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25192660.svg)](https://doi.org/10.5281/zenodo.25192660)
 
 The repository contains every raw file produced by the measurement series used in the article
 (13 h, 9 settings, 450 steady-state runs, 108 handshake storms, 3 600 tunnel sessions, 0 failed runs),
