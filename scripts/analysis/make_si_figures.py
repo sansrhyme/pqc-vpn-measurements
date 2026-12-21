@@ -1,4 +1,4 @@
-"""Regenerates the Supplementary Information figures (Table S1 image, Figures S1-S8; client with 4 and 1 CPUs)
+"""Regenerates the Supplementary Information figures (Table S1 image, Figures S1-S8; client with 4, 2 and 1 CPUs)
 and their captions (SI_aciklamalar.md, captions.json) from the raw data.
 
 Usage (from the repository root):
@@ -24,7 +24,7 @@ TESTS = ["lan", "wireguard", "wireguard+mlkem768", "ipsec", "ipsec+mlkem768"]; V
 LBL = {"lan": "LAN", "wireguard": "WireGuard", "wireguard+mlkem768": "WG+ML-KEM", "ipsec": "IPsec", "ipsec+mlkem768": "IPsec+ML-KEM"}
 COL = {"lan": LAN, "wireguard": WG, "wireguard+mlkem768": WG, "ipsec": IP, "ipsec+mlkem768": IP}
 PQ = lambda t: "mlkem" in t
-CPUS, MTUS = [4, 1], [400, 800, 1500]
+CPUS, MTUS = [4, 2, 1], [400, 800, 1500]
 SETS = [(n, m) for n in CPUS for m in MTUS]
 SL = lambda n, m: f"{n} çek.\nMTU {m}"
 rng = np.random.default_rng(1)
@@ -32,7 +32,7 @@ CAPS = []
 f1 = lambda v: f"{v:.1f}".replace(".", ",").replace("-", "−")
 f0 = lambda v: f"{v:.0f}"
 
-def panel(ax, k): ax.text(-.02, 1.06, f"({'abcdefgh'[k]})", transform=ax.transAxes, fontsize=11, fontweight="bold", color=TXT, ha="right", va="bottom")
+def panel(ax, k): ax.text(-.02, 1.06, f"({'abcdefghi'[k]})", transform=ax.transAxes, fontsize=11, fontweight="bold", color=TXT, ha="right", va="bottom")
 def finish(fig, name, no, title, body, rect_top=1.0):
     """SI düzeni: şeklin içinde başlık yok; altta kalın 'Şekil Sx. Başlık.' ve açıklama."""
     h, w = fig.get_figheight(), fig.get_figwidth(); W = int(w * 15.3)
@@ -46,7 +46,8 @@ def leg_tests(ax, tests=TESTS, **kw): ax.legend([Line2D([], [], **sty(t)) for t 
 def leg_bars(ax, tests=VPN, **kw):
     ax.legend([Patch(facecolor="white", edgecolor=COL[t], hatch="///") if PQ(t) else Patch(color=COL[t]) for t in tests], [LBL[t] for t in tests], **kw)
 def setx(ax, fs=8):
-    ax.set_xticks(range(6)); ax.set_xticklabels([SL(n, m) for n, m in SETS], fontsize=fs); ax.axvline(2.5, color=GRID, lw=1.2)
+    ax.set_xticks(range(len(SETS))); ax.set_xticklabels([SL(n, m) for n, m in SETS], fontsize=fs)
+    for b in range(3, len(SETS), 3): ax.axvline(b - .5, color=GRID, lw=1.2)
 def diff_ci(a, b):
     a, b = np.asarray(a, float), np.asarray(b, float)
     bs = [np.median(rng.choice(b, len(b))) / np.median(rng.choice(a, len(a))) - 1 for _ in range(4000)]
@@ -73,7 +74,7 @@ rows = [("Rol", "A: istemci (testleri yürütür, CPU logu)", "B: sunucu (iperf3
         ("Fiziksel işlemci", "Intel Xeon Gold 6326 (Ice Lake-SP, Sunny Cove), 16Ç/32T, 2,9 GHz", "Intel Xeon Silver 4410Y (Sapphire Rapids, Golden Cove), 12Ç/24T, 2,0 GHz"),
         ("Sanallaştırma", "QEMU/KVM, i440FX, 4 vCPU (4 soket × 1 çekirdek), 7,7 GB", "QEMU/KVM, i440FX, 4 vCPU (4 soket × 1 çekirdek), 7,7 GB"),
         ("Konuğa açık CPU özellikleri", "SSE, SSE2, SSE3, AES-NI (SSSE3, SSE4, PCLMULQDQ, AVX* yok)", "SSE, SSE2, SSE3, AES-NI (SSSE3, SSE4, PCLMULQDQ, AVX* yok)"),
-        ("Çekirdek sayısı (deney)", "4 ve 1 (diğer vCPU'lar çevrimdışı)", "4 (sabit)"),
+        ("Çekirdek sayısı (deney)", "4, 2 ve 1 (diğer vCPU'lar çevrimdışı)", "4 (sabit)"),
         ("İşletim sistemi", "Ubuntu 24.04.5, Linux 7.0.0-38", "Ubuntu 24.04.5, Linux 7.0.0-38"),
         ("Ağ", "virtio-net, 1 Gbit/s, tek hop; MTU 400 / 800 / 1500 (jumbo yolda geçmedi)", "virtio-net, 1 Gbit/s"),
         ("WireGuard", "Linux çekirdek modülü, ChaCha20-Poly1305", "aynı"),
@@ -96,7 +97,7 @@ finish(fig, "Tablo_S1_ortam", "Tablo S1", "Deney ortamı ve yazılım yapıland�
   "ML-KEM-768 anahtar üretimi ~43 µs, kapsülleme ~25 µs, açma ~37 µs; X25519 ise ~42 µs sürmektedir.")
 
 # ---------------- S1 throughput
-fig, axs = plt.subplots(1, 2, figsize=(11, 4.1), sharey=True)
+fig, axs = plt.subplots(1, 3, figsize=(15, 4.1), sharey=True)
 for j, n in enumerate(CPUS):
     ax = axs[j]
     for t in TESTS:
@@ -109,37 +110,38 @@ for j, n in enumerate(CPUS):
 axs[0].set_ylabel("throughput (Mbit/s)"); leg_tests(axs[0], loc="lower right", fontsize=8)
 v = lambda n, m, t: med(st, n, m, t, "avg_throughput_mbps")
 finish(fig, "Sekil_S1_throughput", "S1", "MTU ve istemci çekirdek sayısına göre sürekli tünel throughput'u.",
-  f"(a) A'da 4 çekirdek, (b) A'da 1 çekirdek açıkken A→B yönünde iperf3 ile 20 paralel TCP akışı, 60 sn × 10 tur (beş senaryonun sırası "
+  f"(a) A'da 4, (b) 2, (c) 1 çekirdek açıkken A→B yönünde iperf3 ile 20 paralel TCP akışı, 60 sn × 10 tur (beş senaryonun sırası "
   f"her turda tersine çevrilerek). Her tur için ilk 2 sn (TCP yavaş başlangıcı) dışlanarak ortalama alınmış; işaretler 10 turun medyanı, hata çubukları "
   f"çeyrekler arası aralıktır (IQR; çoğu işaretten küçüktür). Boş işaret ve kesikli çizgi ML-KEM-768'li yapılandırmadır. " + MTUNOTE +
   f"MTU 1500'de tüm tüneller hattı doldurmaktadır (4 çekirdek: WireGuard {f0(v(4,1500,'wireguard'))}, IPsec {f0(v(4,1500,'ipsec'))} Mbit/s). "
   f"MTU 400'de IPsec, WireGuard'ın gerisinde kalmaktadır (4 çekirdek: {f0(v(4,400,'ipsec'))} / {f0(v(4,400,'wireguard'))}; "
-  f"1 çekirdek: {f0(v(1,400,'ipsec'))} / {f0(v(1,400,'wireguard'))} Mbit/s); nedeni Şekil S3'te gösterilmiştir.", rect_top=.97)
+  f"2 çekirdek: {f0(v(2,400,'ipsec'))} / {f0(v(2,400,'wireguard'))}; 1 çekirdek: {f0(v(1,400,'ipsec'))} / {f0(v(1,400,'wireguard'))} Mbit/s). "
+  f"IPsec'in 4 ve 2 çekirdekteki değeri aynıdır, düşüş yalnız tek çekirdekte görülür; nedeni Şekil S3'te gösterilmiştir.", rect_top=.97)
 
 # ---------------- S2 GB başına CPU
-fig, axs = plt.subplots(2, 2, figsize=(11, 6.8))
+fig, axs = plt.subplots(2, 3, figsize=(15, 6.8))
 for r, (k, side) in enumerate([("a_ms_gb", "A (gönderen)"), ("b_ms_gb", "B (alan, 4 vCPU)")]):
     ymax = max(med(st, n, m, t, k) for n, m in SETS for t in TESTS) / 1000 * 1.08
     for j, n in enumerate(CPUS):
         ax = axs[r, j]
         for t in TESTS: ax.plot(range(3), [med(st, n, m, t, k) / 1000 for m in MTUS], **sty(t))
         ax.set_xticks(range(3)); ax.set_xticklabels([f"MTU {m}" for m in MTUS]); ax.set_ylim(0, ymax)
-        ax.set_title(f"{side} — A {n} çekirdek", loc="left", fontsize=9.5, color=TXT); panel(ax, 2 * r + j)
+        ax.set_title(f"{side} — A {n} çekirdek", loc="left", fontsize=9.5, color=TXT); panel(ax, 3 * r + j)
     axs[r, 0].set_ylabel("CPU-saniye / GB")
-leg_tests(axs[0, 1], loc="upper right", fontsize=8)
+leg_tests(axs[0, 2], loc="upper right", fontsize=8)
 g = lambda n, m, t, k: med(st, n, m, t, k) / 1000
 finish(fig, "Sekil_S2_gb_basina_cpu", "S2", "Aktarılan veri başına CPU maliyeti.",
   "GB başına CPU-saniye = (ortalama CPU kullanımı × çevrimiçi çekirdek sayısı × süre) / aktarılan veri; CPU kullanımı /proc/stat'tan 1 sn "
-  "aralıkla, user + system + irq + softirq + steal olarak alınmıştır. (a, b) istemci A, (c, d) sunucu B; sütunlar A'daki çekirdek "
-  "sayısıdır. Değerler Şekil S1'deki koşuların 10 tur medyanıdır. MTU küçüldükçe paket başına sabit maliyet nedeniyle tüm yolların "
+  "aralıkla, user + system + irq + softirq + steal olarak alınmıştır. (a–c) istemci A, (d–f) sunucu B; sütunlar A'daki çekirdek "
+  "sayısıdır (4, 2, 1). Değerler Şekil S1'deki koşuların 10 tur medyanıdır. MTU küçüldükçe paket başına sabit maliyet nedeniyle tüm yolların "
   f"maliyeti artmaktadır. MTU 1500'de A'da IPsec {f1(g(4,1500,'ipsec','a_ms_gb'))}, WireGuard {f1(g(4,1500,'wireguard','a_ms_gb'))} "
   f"CPU-sn/GB (4 çekirdek); B'de sırasıyla {f1(g(4,1500,'ipsec','b_ms_gb'))} ve {f1(g(4,1500,'wireguard','b_ms_gb'))}. Bu fark büyük "
   "ölçüde konuk CPU modelinde ChaCha20-Poly1305'in SIMD'siz, AES-GCM'nin AES-NI ile çalışmasından kaynaklanır (Tablo S1).", rect_top=.98)
 
 # ---------------- S3 darboğaz
-fig, axs = plt.subplots(1, 2, figsize=(12, 4.2)); w = .16
+fig, axs = plt.subplots(2, 1, figsize=(13, 7.6)); w = .16
 for i, t in enumerate(TESTS):
-    xs = np.arange(6) + (i - 2) * w
+    xs = np.arange(9) + (i - 2) * w
     axs[0].bar(xs, [med(st, n, m, t, "avg_cpu_max_core_pct") for n, m in SETS], w, **barkw(t, .9))
     axs[1].bar(xs, [med(st, n, m, t, "retransmits") / 60 for n, m in SETS], w, **barkw(t, .9))
 for k, ax in enumerate(axs): setx(ax); panel(ax, k)
@@ -149,13 +151,14 @@ leg_bars(axs[1], TESTS, loc="upper right", fontsize=7.5, ncol=2)
 finish(fig, "Sekil_S3_darbogaz", "S3", "Darboğaz göstergeleri: istemcide tek çekirdek doygunluğu ve TCP yeniden iletimi.",
   "(a) A'daki en yoğun mantıksal çekirdeğin 60 sn'lik ortalama meşguliyeti (saniyelik en yüksek çekirdek değerlerinin ortalaması), "
   "(b) 20 akışın toplam TCP yeniden iletim sayısının saniyeye bölünmüş hali; her ikisi de 10 tur medyanıdır. IPsec gönderim işini A'da "
-  f"tek çekirdekte toplar; MTU 400'de 4 çekirdekte de bu çekirdek %{f0(med(st,4,400,'ipsec','avg_cpu_max_core_pct'))}'e ulaşır ve "
-  "Şekil S1'deki throughput düşüşü buradan kaynaklanır. WireGuard yükü çekirdeklere dağıtır; tek çekirdekte MTU 400'de "
+  f"tek çekirdekte toplar; MTU 400'de 4 ve 2 çekirdekte de bu çekirdek %{f0(med(st,4,400,'ipsec','avg_cpu_max_core_pct'))}'e ulaşır ve "
+  f"Şekil S1'deki throughput düşüşü buradan kaynaklanır. WireGuard yükü çekirdeklere dağıtır (MTU 400'de en yoğun çekirdek 4 çekirdekte "
+  f"%{f0(med(st,4,400,'wireguard','avg_cpu_max_core_pct'))}, 2 çekirdekte %{f0(med(st,2,400,'wireguard','avg_cpu_max_core_pct'))}); tek çekirdekte MTU 400'de "
   f"%{f0(med(st,1,400,'wireguard','avg_cpu_max_core_pct'))}'ya ulaşır. LAN'daki yüksek yeniden iletim, şifrelemesiz trafiğin hattı en "
   "yüksek hızda zorlamasıyla paylaşılan kuyruğun taşmasını yansıtır.", rect_top=.97)
 
 # ---------------- S4 ısı haritası
-fig, axs = plt.subplots(2, 3, figsize=(13, 6.9))
+fig, axs = plt.subplots(3, 3, figsize=(13, 9.9))
 for i, n in enumerate(CPUS):
     for j, m in enumerate(MTUS):
         ax = axs[i, j]
@@ -171,17 +174,17 @@ for i, n in enumerate(CPUS):
         ax.set_yticks(range(5)); ax.set_yticklabels([LBL[t] for t in TESTS] if j == 0 else [], fontsize=8)
         ax.set_title(f"A {n} çekirdek — MTU {m}", loc="left", fontsize=9.5, color=TXT); panel(ax, 3 * i + j)
 body = ("Her hücre, ilgili mantıksal çekirdeğin 60 sn'lik ortalama meşguliyetinin (%) 10 tur medyanıdır; A0–A3 istemci, B0–B3 sunucu "
-  "çekirdekleridir, '—' çevrimdışı bırakılmış çekirdektir. (a–c) A'da 4 çekirdek, (d–f) A'da 1 çekirdek; sütunlar MTU 400, 800 ve 1500. "
-  "IPsec, A'da yükü tek çekirdekte (A0) toplar, WireGuard dört çekirdeğe dağıtır. B'de her iki protokolde de ağ kartı kesmelerini alan "
+  "çekirdekleridir, '—' çevrimdışı bırakılmış çekirdektir. (a–c) A'da 4, (d–f) 2, (g–i) 1 çekirdek; sütunlar MTU 400, 800 ve 1500. "
+  "IPsec, A'da yükü tek çekirdekte (A0) toplar, WireGuard açık olan tüm çekirdeklere dağıtır. B'de her iki protokolde de ağ kartı kesmelerini alan "
   "B0 en yoğun çekirdektir ve WireGuard B'de daha fazla CPU kullanır. Klasik ve ML-KEM'li satırlar aynı deseni gösterir.")
 W = int(13 * 15.3); tl = textwrap.wrap("Şekil S4. Yükün istemci ve sunucu mantıksal çekirdeklerine dağılımı.", width=int(13 * 13.6)); bl = textwrap.wrap(body, width=W)
-fig.subplots_adjust(top=.95, hspace=.38, wspace=.05, bottom=.13, left=.08, right=.99)
-cb = fig.colorbar(plt.cm.ScalarMappable(cmap=CMAP, norm=plt.Normalize(0, 100)), cax=fig.add_axes([.35, .045, .3, .014]), orientation="horizontal")
+fig.subplots_adjust(top=.96, hspace=.38, wspace=.05, bottom=.10, left=.08, right=.99)
+cb = fig.colorbar(plt.cm.ScalarMappable(cmap=CMAP, norm=plt.Normalize(0, 100)), cax=fig.add_axes([.35, .04, .3, .01]), orientation="horizontal")
 cb.set_label("çekirdek meşguliyeti (%)", color="#52514e"); cb.outline.set_visible(False)
 fig.savefig(f"{OUT}/Sekil_S4_cekirdek_dagilimi.png", bbox_inches="tight"); plt.close(fig); CAPS.append(("S4", "Yükün istemci ve sunucu mantıksal çekirdeklerine dağılımı.", body)); print("S4")
 
 # ---------------- S5 PQC CPU farkı
-fig, axs = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True); allv = []
+fig, axs = plt.subplots(2, 1, figsize=(13, 7.6), sharey=True); allv = []
 for c, (k, side) in enumerate([("a_ms_gb", "A (istemci)"), ("b_ms_gb", "B (sunucu)")]):
     ax = axs[c]
     for i, (a, b, colr) in enumerate([("wireguard", "wireguard+mlkem768", WG), ("ipsec", "ipsec+mlkem768", IP)]):
@@ -200,28 +203,28 @@ finish(fig, "Sekil_S5_pqc_cpu_farki", "S5", "ML-KEM-768'in veri aktarımı sıra
   "algoritmayla şifrelendiğinden, sürekli veri aktarımında ölçülebilir bir PQC maliyeti beklenmez ve gözlenmemiştir.", rect_top=.97)
 
 # ---------------- S6 handshake
-fig, axs = plt.subplots(1, 3, figsize=(13.5, 4.3)); w = .2
+fig, axs = plt.subplots(3, 1, figsize=(13, 10.5)); w = .2
 for i, t in enumerate(VPN):
-    axs[0].bar(np.arange(6) + (i - 1.5) * w, [med(hs, n, m, t, "handshakes_per_s") for n, m in SETS], w, **barkw(t, .9))
+    axs[0].bar(np.arange(9) + (i - 1.5) * w, [med(hs, n, m, t, "handshakes_per_s") for n, m in SETS], w, **barkw(t, .9))
 axs[0].set_ylabel("handshake / sn"); axs[0].set_ylim(0, 80); leg_bars(axs[0], loc="upper center", fontsize=7.5, ncol=2)
 for c, (k, side) in enumerate([("a_charon_ms_per_handshake", "A"), ("b_charon_ms_per_handshake", "B")]):
     ax = axs[1 + c]
-    for t in ("ipsec", "ipsec+mlkem768"): ax.plot(range(6), [med(hs, n, m, t, k) for n, m in SETS], **sty(t), label=LBL[t])
+    for t in ("ipsec", "ipsec+mlkem768"): ax.plot(range(9), [med(hs, n, m, t, k) for n, m in SETS], **sty(t), label=LBL[t])
     ax.set_ylim(0, 8.5); ax.set_ylabel(f"charon CPU / handshake, {side} (ms)"); ax.legend(loc="upper center", fontsize=8, ncol=2)
-for k, ax in enumerate(axs): setx(ax, 7.2); panel(ax, k)
+for k, ax in enumerate(axs): setx(ax, 8); panel(ax, k)
 h_ = lambda n, t, k: med(hs, n, 1500, t, k)
 finish(fig, "Sekil_S6_handshake", "S6", "Tünel el sıkışmasının hızı ve CPU maliyeti.",
   "Tünel 60 sn boyunca art arda sıfırdan kurulup kapatılmıştır (3 tur, sıra turdan tura ters; öncesinde 15 sn ısınma); değerler 3 turun "
   "medyanıdır. (a) Saniyedeki başarılı el sıkışma sayısı. (b, c) strongSwan IKE sürecinin (charon) el sıkışma başına harcadığı CPU "
   f"zamanı (utime + stime), A ve B. ML-KEM, IPsec el sıkışma hızını 4 çekirdekte {f0(h_(4,'ipsec','handshakes_per_s'))}'ten "
-  f"{f0(h_(4,'ipsec+mlkem768','handshakes_per_s'))}/sn'ye düşürmekte, charon CPU'sunu A'da {f1(h_(4,'ipsec','a_charon_ms_per_handshake'))}→"
+  f"{f0(h_(4,'ipsec+mlkem768','handshakes_per_s'))}/sn'ye (2 çekirdekte {f0(h_(2,'ipsec','handshakes_per_s'))}→{f0(h_(2,'ipsec+mlkem768','handshakes_per_s'))}, 1 çekirdekte {f0(h_(1,'ipsec','handshakes_per_s'))}→{f0(h_(1,'ipsec+mlkem768','handshakes_per_s'))}/sn) düşürmekte, charon CPU'sunu A'da {f1(h_(4,'ipsec','a_charon_ms_per_handshake'))}→"
   f"{f1(h_(4,'ipsec+mlkem768','a_charon_ms_per_handshake'))} ms, B'de {f1(h_(4,'ipsec','b_charon_ms_per_handshake'))}→"
   f"{f1(h_(4,'ipsec+mlkem768','b_charon_ms_per_handshake'))} ms'ye çıkarmaktadır; MTU'nun etkisi yoktur. WireGuard için ~40/sn, "
   "çekirdeğin el sıkışma hız sınırına takılmamak için ölçüm düzeneğinde uygulanan 25 ms aralığın üst sınırıdır. WG+ML-KEM'de PSK, "
   "her el sıkışmada openssl ve socat süreçleriyle dışarıdan aktarıldığından bu yapılandırmanın değeri protokolü değil uygulamamızı yansıtır.", rect_top=.98)
 
 # ---------------- S7 kurulum
-fig, axs = plt.subplots(1, 2, figsize=(12.5, 4.3)); w = .2
+fig, axs = plt.subplots(2, 1, figsize=(13, 7.8)); w = .2
 for c, cond in enumerate(["normal", "kayipli"]):
     ax = axs[c]
     for i, t in enumerate(VPN):
@@ -232,18 +235,19 @@ for c, cond in enumerate(["normal", "kayipli"]):
     setx(ax); ax.set_ylabel("tünel kurulum süresi (ms)"); ax.set_ylim(0, ax.get_ylim()[1] * 1.18); panel(ax, c)
     ax.set_title("normal ağ" if cond == "normal" else "kayıplı ağ (A çıkışında 20 ms gecikme, %1 kayıp)", loc="left", fontsize=10, color=TXT)
 leg_bars(axs[0], loc="upper center", fontsize=7.5, ncol=4)
-su = lambda t, c: ot[(ot.cpus == 4) & (ot.test == t) & (ot.condition == c)].setup_ms.median()
+su = lambda t, c, n=4: ot[(ot.cpus == n) & (ot.test == t) & (ot.condition == c)].setup_ms.median()
 finish(fig, "Sekil_S7_kurulum_suresi", "S7", "Tünel kurulum süresi.",
   "Kurulum süresi, tünelin sıfırdan başlatılmasından tünel içinden ilk ping cevabının alınmasına kadar geçen süredir. (a) Normal ağ "
   "(1, 10 ve 100 MB oturumlarından n = 60), (b) A'nın çıkışına tc-netem ile 20 ms gecikme ve %1 paket kaybı eklenmiş ağ (1 ve 10 MB, "
   "n = 40). Çubuk medyan, hata çubuğu IQR'dir; taralı çubuklar ML-KEM-768'li yapılandırmadır. ML-KEM, IPsec kurulumunu 4 çekirdekte "
   f"normal ağda {f1(su('ipsec','normal'))}→{f1(su('ipsec+mlkem768','normal'))} ms, kayıplı ağda {f0(su('ipsec','kayipli'))}→"
-  f"{f0(su('ipsec+mlkem768','kayipli'))} ms'ye uzatır; ek süre IKEv2'ye eklenen IKE_INTERMEDIATE mesaj turundan kaynaklanır ve "
+  f"{f0(su('ipsec+mlkem768','kayipli'))} ms'ye uzatır (2 çekirdekte {f1(su('ipsec','normal',2))}→{f1(su('ipsec+mlkem768','normal',2))} ve {f0(su('ipsec','kayipli',2))}→{f0(su('ipsec+mlkem768','kayipli',2))} ms; 1 çekirdekte {f1(su('ipsec','normal',1))}→{f1(su('ipsec+mlkem768','normal',1))} ve {f0(su('ipsec','kayipli',1))}→{f0(su('ipsec+mlkem768','kayipli',1))} ms); "
+  f"ek süre IKEv2'ye eklenen IKE_INTERMEDIATE mesaj turundan kaynaklanır ve "
   f"gecikmeyle büyür. WireGuard'daki {f0(su('wireguard','normal'))}→{f0(su('wireguard+mlkem768','normal'))} ms artışın çoğu, PSK'yı "
   "dış süreçlerle aktaran uygulamamızın maliyetidir.", rect_top=.97)
 
 # ---------------- S8 oturum
-fig, axs = plt.subplots(1, 2, figsize=(12, 4.3), sharey=True)
+fig, axs = plt.subplots(1, 3, figsize=(15, 4.3), sharey=True)
 eff = {}
 for j, n in enumerate(CPUS):
     ax = axs[j]
@@ -268,7 +272,7 @@ finish(fig, "Sekil_S8_oturum_boyutu", "S8", "Oturum boyutuna göre ML-KEM-768'in
   "Her oturumda tünel sıfırdan kurulmuş, belirtilen miktarda veri 20 paralel TCP bağlantısıyla B'ye aktarılmış ve tünel kapatılmıştır "
   "(normal ağ, her çubuk için n = 20). Etkin hız = veri / (kurulum + aktarım süresi). Çubuk, ML-KEM'li yapılandırmanın klasik "
   "yapılandırmaya göre medyan etkin hız değişimidir; renk tonu MTU'yu, hata çubukları %95 bootstrap güven aralığını gösterir. "
-  "(a) A'da 4 çekirdek, (b) 1 çekirdek. Kurulumun sabit ek maliyeti kısa oturumlarda baskındır ve oturum büyüdükçe söner: IPsec'te "
+  "(a) A'da 4, (b) 2, (c) 1 çekirdek. Kurulumun sabit ek maliyeti kısa oturumlarda baskındır ve oturum büyüdükçe söner: IPsec'te "
   f"değişim 1 MB'de %{rg('ipsec+mlkem768','1M')}, 10 MB'de %{rg('ipsec+mlkem768','10M')}, 100 MB'de %{rg('ipsec+mlkem768','100M')} "
   f"arasındadır; WireGuard'da (dış PSK uygulaması) sırasıyla %{rg('wireguard+mlkem768','1M')}, %{rg('wireguard+mlkem768','10M')} ve "
   f"%{rg('wireguard+mlkem768','100M')} arasındadır.", rect_top=.97)

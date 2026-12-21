@@ -7,7 +7,7 @@ Measurement data, scripts and configuration files for the study of the performan
 >
 > **Related article:** submitted to *IEEE Access* (bibliographic details will be added after publication).
 >
-> **Archived version:** [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25192660.svg)](https://doi.org/10.5281/zenodo.25192660)
+> **Archived version:** [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25192660.svg)](https://doi.org/10.5281/zenodo.25192660) (all versions)
 
 The repository contains every raw file produced by the measurement series used in the article
 (13 h, 9 settings, 450 steady-state runs, 108 handshake storms, 3 600 tunnel sessions, 0 failed runs),
@@ -72,8 +72,8 @@ UDP 51821), IPsec 10.10.20.1–2/32, IPsec+PQC 10.10.21.1–2/32 (loopback endpo
 
 **Settings.** Client CPUs online: 4, 2, 1 (vCPUs taken offline via sysfs; B stays at 4).
 Link MTU: 400, 800, 1500 bytes on both hosts (jumbo frames did not pass the A–B path).
-WireGuard interface MTU = link MTU − 60 bytes. The article and its Supplementary Information use the
-4- and 1-CPU settings; the 2-CPU data are included for completeness.
+WireGuard interface MTU = link MTU − 60 bytes. The Supplementary Information figures (`figures/`) cover
+all three client CPU settings (4, 2 and 1); the article text reports the 4- and 1-CPU settings.
 
 **Configurations (5).** `lan` (no tunnel), `wireguard`, `wireguard+mlkem768`, `ipsec`, `ipsec+mlkem768`.
 
@@ -148,3 +148,9 @@ fresh keys. IP addresses are private (RFC 1918) lab addresses.
 * Data, figures and configuration examples (`data/`, `figures/`, `config/`): CC BY 4.0 – see `LICENSE-DATA.md`.
 
 If you use this material, please cite the article and the archived dataset (see `CITATION.cff`).
+
+## Changelog
+
+* **v1.1.0** – Supplementary Information figures S1–S8 and Table S1 now include the 2-CPU client setting
+  (4, 2 and 1 CPUs); `make_si_figures.py` updated accordingly. Raw and processed data are unchanged.
+* **v1.0.0** – Initial release.
