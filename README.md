@@ -16,6 +16,62 @@ Information figures, and key-free examples of the WireGuard and strongSwan confi
 
 ---
 
+## Figures at a glance
+
+Supplementary Information figures generated from the data in this repository by
+`scripts/analysis/make_si_figures.py` (axis labels in Turkish, as in the submitted SI; full captions in
+[`figures/SI_aciklamalar.md`](figures/SI_aciklamalar.md)). Client A ran with 4, 2 and 1 online CPUs; server B always had 4.
+Open markers and hatched bars are the ML-KEM-768 configurations.
+
+**Table S1 – Testbed and software configuration.**
+
+![Table S1](figures/Tablo_S1_ortam.png)
+
+**Figure S1 – Sustained throughput versus MTU with 4, 2 and 1 client CPUs.** All tunnels fill the 1 Gbit/s link at
+MTU 1500. At MTU 400, WireGuard keeps about 650–660 Mbit/s with any CPU count, whereas IPsec reaches 582, 589 and
+418 Mbit/s with 4, 2 and 1 CPUs.
+
+![Figure S1](figures/Sekil_S1_throughput.png)
+
+**Figure S2 – CPU cost per transferred gigabyte on the client (top) and the server (bottom).** At MTU 1500 IPsec is
+cheaper per GB (ChaCha20-Poly1305 runs without SIMD in these guests, AES-GCM uses AES-NI); at MTU 400 with one CPU,
+WireGuard is cheaper.
+
+![Figure S2](figures/Sekil_S2_gb_basina_cpu.png)
+
+**Figure S3 – Bottleneck indicators: (a) busiest client core, (b) TCP retransmissions per second.** At MTU 400 the
+busiest IPsec core is saturated (100 %) with 4, 2 and 1 CPUs; WireGuard's busiest core stays at 46 % and 63 % with
+4 and 2 CPUs.
+
+![Figure S3](figures/Sekil_S3_darbogaz.png)
+
+**Figure S4 – Per-core busy share (%) of client A (A0–A3) and server B (B0–B3).** IPsec concentrates the sending work
+on A0; WireGuard spreads it over all online cores. '—' marks offline cores.
+
+![Figure S4](figures/Sekil_S4_cekirdek_dagilimi.png)
+
+**Figure S5 – Effect of ML-KEM-768 on CPU cost per GB during steady-state transfer (95 % bootstrap CIs).** All 36
+median differences lie between −5.2 % and +2.3 %, with no consistent sign.
+
+![Figure S5](figures/Sekil_S5_pqc_cpu_farki.png)
+
+**Figure S6 – Handshake rate and IKE daemon (charon) CPU time per handshake.** ML-KEM-768 lowers the IPsec handshake
+rate from 65 to 49 /s (4 CPUs), 60 to 45 /s (2 CPUs) and 54 to 40 /s (1 CPU). The WireGuard rate is capped by the
+25 ms spacing of the test harness.
+
+![Figure S6](figures/Sekil_S6_handshake.png)
+
+**Figure S7 – Tunnel setup time on (a) the plain link and (b) a link with 20 ms delay and 1 % loss.** ML-KEM-768
+adds one IKE_INTERMEDIATE round to IPsec (4 CPUs: 13.6 → 18.8 ms; impaired link: 74 → 100 ms). The WireGuard+ML-KEM
+values reflect the external key-exchange prototype, not the protocol.
+
+![Figure S7](figures/Sekil_S7_kurulum_suresi.png)
+
+**Figure S8 – Change in effective throughput caused by ML-KEM-768 versus session size.** The fixed setup cost matters
+for 1 MB sessions and fades to about 1 % or less at 100 MB for IPsec.
+
+![Figure S8](figures/Sekil_S8_oturum_boyutu.png)
+
 ## 1. Repository layout
 
 ```
@@ -152,5 +208,5 @@ If you use this material, please cite the article and the archived dataset (see 
 ## Changelog
 
 * **v1.1.0** – Supplementary Information figures S1–S8 and Table S1 now include the 2-CPU client setting
-  (4, 2 and 1 CPUs); `make_si_figures.py` updated accordingly. Raw and processed data are unchanged.
+  (4, 2 and 1 CPUs); `make_si_figures.py` updated accordingly; figures shown in this README. Raw and processed data are unchanged.
 * **v1.0.0** – Initial release.
